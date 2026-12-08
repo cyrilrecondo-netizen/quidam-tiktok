@@ -1,0 +1,33 @@
+name: Vidéos test
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "Nombre de vidéos"
+        default: "3"
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: pip install -r requirements.txt
+      - run: python -m quidam_tiktok.main --test "${{ inputs.count }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: videos-test
+          path: out/
+      - name: Publier les vidéos sur la branche test-videos
+        run: |
+          git config user.name "quidam-bot"
+          git config user.email "quidam-bot@users.noreply.github.com"
+          git checkout --orphan test-videos
+          git rm -rfq --cached .
+          git add -f out/
+          git commit -qm "Vidéos test $(date -u +%F_%H%M)"
+          git push -f origin test-videos

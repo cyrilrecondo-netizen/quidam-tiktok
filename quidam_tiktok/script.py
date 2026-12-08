@@ -1,0 +1,73 @@
+"""Construit le script de la vidéo et la légende à partir de modèles (sans IA payante)."""
+import re
+
+MAX_POINT_CHARS = 150
+
+HASHTAGS = {
+    "agen": "#Agen",
+    "villeneuve-sur-lot": "#VilleneuveSurLot",
+    "sua": "#SUA #Rugby",
+    "sport": "#Sport",
+    "politique": "#Politique",
+    "economie": "#Economie",
+    "agriculture": "#Agriculture",
+    "culture": "#Culture",
+    "environnement": "#Environnement",
+    "education": "#Education",
+    "societe": "#Societe",
+}
+BASE_TAGS = "#LotEtGaronne #Actu #Quidam"
+
+
+def _sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?»])\s+(?=[A-ZÀÂÉÈÊÎÔÛÇ«])", text)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _shorten(s: str, limit: int = MAX_POINT_CHARS) -> str:
+    if len(s) <= limit:
+        return s
+    cut = s[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "…"
+
+
+def _find_quote(paragraphs: list[str]) -> str | None:
+    for p in paragraphs:
+        for q in re.findall(r"«\s*([^»]{25,140}?)\s*»", p):
+            return f"« {q.strip()} »"
+    return None
+
+
+def build(article: dict, n_points: int = 3) -> dict:
+    """Renvoie {'slides': [...], 'caption': str}. Chaque slide: kind, text, voice."""
+    slides = [{"kind": "title", "text": article["title"], "voice": article["title"]}]
+
+    # points clés : première phrase de chaque paragraphe significatif
+    points = []
+    for p in article["paragraphs"]:
+        s = _sentences(p)
+        if s:
+            points.append(_shorten(s[0]))
+        if len(points) >= n_points:
+            break
+    if not points and article["excerpt"]:
+        points = [_shorten(s) for s in _sentences(article["excerpt"])[:n_points]]
+    for pt in points:
+        slides.append({"kind": "point", "text": pt, "voice": pt})
+
+    quote = _find_quote(article["paragraphs"])
+    if quote and all(quote.strip("« »")[:30] not in pt for pt in points):
+        slides.append({"kind": "quote", "text": quote, "voice": quote.strip("« »")})
+
+    slides.append(
+        {
+            "kind": "cta",
+            "text": "L'article complet sur quidam-hebdo.com",
+            "voice": "Retrouvez l'article complet sur quidam hebdo point com.",
+        }
+    )
+
+    tags = [HASHTAGS[s] for s in article["category_slugs"] if s in HASHTAGS]
+    tags = " ".join(dict.fromkeys(tags))
+    caption = f"{article['title']}\n\n👉 Article complet sur quidam-hebdo.com (lien en bio)\n\n{tags} {BASE_TAGS}".strip()
+    return {"slides": slides, "caption": caption[:2200]}
