@@ -10,7 +10,7 @@ from . import tts
 W, H = 1080, 1920
 FPS = 30
 XFADE = 0.45
-END_PAD = 0.9
+END_PAD = 2.8
 WORDS_PER_CHUNK = 5
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,10 +19,17 @@ F_BLACK = os.path.join(FONTS, "Inter-Black.otf")
 F_BOLD = os.path.join(FONTS, "Inter-Bold.otf")
 F_EXTRA = os.path.join(FONTS, "Inter-ExtraBold.otf")
 
-ACCENT = (230, 30, 45)
-BRAND = "QUIDAM L'ACTU"
-SUB_Y = 1250          # centre des sous-titres (au-dessus de la zone des boutons TikTok)
+# Direction artistique Quidam L'Actu (reprise de la carte « guide de sorties » et du logo)
+NAVY = (20, 28, 43)
+BLUE = (74, 163, 226)       # bleu du logo « L'ACTU »
+WHITE = (255, 255, 255)
+SOFT = (205, 214, 228)
+F_ANTON = os.path.join(FONTS, "Anton-Regular.ttf")
+LOGO_FILE = os.path.join(HERE, "..", "assets", "logo.png")
+SUB_Y = 1230          # centre des sous-titres (au-dessus de la zone des boutons TikTok)
 SAFE_W = 860          # largeur utile (évite la colonne d'icônes à droite)
+MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+          "septembre", "octobre", "novembre", "décembre"]
 
 
 def font(path, size):
@@ -37,27 +44,18 @@ def _cover(img, w, h):
 
 
 def still(photo_path, out_path, scale=2):
-    """Image 9:16 en double résolution (mouvement plus fluide)."""
+    """Photo plein cadre 9:16 en double résolution (mouvement plus fluide), recadrée et non
+    encadrée ; léger voile bleu nuit en haut et en bas pour la lisibilité."""
     w, h = W * scale, H * scale
     img = Image.open(photo_path).convert("RGB")
-    if img.width / img.height <= 0.8:
-        frame = _cover(img, w, h)
-    else:
-        # photo paysage : nette sur toute la largeur, fond flouté de la même photo
-        frame = _cover(img, w, h).filter(ImageFilter.GaussianBlur(40 * scale))
-        frame = Image.blend(frame, Image.new("RGB", (w, h), (0, 0, 0)), 0.35)
-        r = w / img.width
-        fg = img.resize((w, int(img.height * r)), Image.LANCZOS)
-        if fg.height > h * 0.62:
-            fg = _cover(fg, w, int(h * 0.62))
-        frame.paste(fg, (0, int(h * 0.40) - fg.height // 2))
-    # dégradé sombre en bas et en haut pour la lisibilité
+    # marge horizontale gardée pour les travellings sur les photos paysage
+    frame = _cover(img, int(w * 1.0), h)
     grad = Image.new("L", (1, h))
     for y in range(h):
-        top = max(0, 1 - y / (h * 0.16)) * 150
-        bottom = max(0, (y - h * 0.48) / (h * 0.52)) * 210
+        top = max(0.0, 1 - y / (h * 0.14)) * 120
+        bottom = max(0.0, (y - h * 0.55) / (h * 0.45)) ** 1.6 * 185
         grad.putpixel((0, y), int(min(255, top + bottom)))
-    shade = Image.new("RGB", (w, h), (0, 0, 0))
+    shade = Image.new("RGB", (w, h), NAVY)
     frame = Image.composite(shade, frame, grad.resize((w, h)))
     frame.save(out_path, quality=92)
     return out_path
@@ -95,32 +93,81 @@ def _wrap(draw, text, fnt, max_w):
     return lines
 
 
-def overlay_png(path, chunk, hook=None):
+def _logo(size_h):
+    """Logo : fichier assets/logo.png s'il est fourni, sinon recomposé (QUIDAM noir, L'ACTU bleu)."""
+    if os.path.exists(LOGO_FILE):
+        lg = Image.open(LOGO_FILE).convert("RGBA")
+        r = size_h / lg.height
+        return lg.resize((int(lg.width * r), size_h), Image.LANCZOS)
+    f = font(F_ANTON, int(size_h * 0.42))
+    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+    w1, w2 = tmp.textlength("QUIDAM", font=f), tmp.textlength("L’ACTU", font=f)
+    pad = int(size_h * 0.12)
+    wd = int(max(w1, w2)) + pad * 2
+    lg = Image.new("RGBA", (wd, size_h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lg)
+    d.rounded_rectangle([0, 0, wd, size_h], int(size_h * 0.16), fill=WHITE + (255,))
+    d.text((pad, int(size_h * 0.02)), "QUIDAM", font=f, fill=(10, 10, 12))
+    d.text((pad, int(size_h * 0.47)), "L’ACTU", font=f, fill=BLUE)
+    return lg
+
+
+def _date_fr(iso):
+    try:
+        y, m, dd = iso[:10].split("-")
+        return f"{int(dd)} {MONTHS[int(m) - 1]} {y}".upper()
+    except Exception:
+        return ""
+
+
+def overlay_png(path, chunk, hook=None, meta=None, label=None):
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # marque
-    bf = font(F_BLACK, 34)
-    bw = d.textlength(BRAND, font=bf)
-    d.rounded_rectangle([50, 90, 50 + bw + 50, 150], 14, fill=ACCENT + (255,))
-    d.text((75, 99), BRAND, font=bf, fill="white")
-    # accroche
+    lg = _logo(120)
+    img.alpha_composite(lg, (60, 80))
+    if meta:
+        d.text((60 + lg.width + 28, 100), meta, font=font(F_BOLD, 30), fill=WHITE + (235,))
+        d.text((60 + lg.width + 28, 146), "quidam-hebdo.com", font=font(F_BOLD, 28), fill=BLUE + (255,))
     if hook:
-        hf = font(F_BLACK, 76)
-        y = 230
-        for line in _wrap(d, hook.upper(), hf, SAFE_W + 60):
-            d.text((60, y), line, font=hf, fill="white", stroke_width=5, stroke_fill=(0, 0, 0, 230))
-            y += 88
-    # sous-titre
+        y = 300
+        lf = font(F_BOLD, 34)
+        d.text((60, y), (label or "L'ACTU").upper(), font=lf, fill=BLUE + (255,))
+        d.rectangle([60, y + 52, 124, y + 58], fill=BLUE + (255,))
+        hf = font(F_BLACK, 82)
+        y += 90
+        for line in _wrap(d, hook, hf, SAFE_W + 40):
+            d.text((60 + 3, y + 4), line, font=hf, fill=(0, 0, 0, 120))
+            d.text((60, y), line, font=hf, fill=WHITE + (255,))
+            y += 96
     if chunk:
-        sf = font(F_EXTRA, 64)
+        sf = font(F_EXTRA, 62)
         lines = _wrap(d, chunk, sf, SAFE_W)
-        total_h = len(lines) * 78
-        y = SUB_Y - total_h // 2
+        y = SUB_Y - len(lines) * 76 // 2
         for line in lines:
             lw = d.textlength(line, font=sf)
             x = (W - 120 - lw) / 2 + 20
-            d.text((x, y), line, font=sf, fill="white", stroke_width=6, stroke_fill=(0, 0, 0, 255))
-            y += 78
+            # petite pastille bleu nuit translucide, ajustée au texte (lisible sur fond clair)
+            d.rounded_rectangle([x - 22, y - 6, x + lw + 22, y + 72], 18, fill=NAVY + (165,))
+            d.text((x, y), line, font=sf, fill=WHITE + (255,))
+            y += 76
+    img.save(path)
+    return path
+
+
+def endcard_png(path, alpha=255, meta=None):
+    """Carte de fin dans le style des cartes Quidam (fond bleu nuit, logo, rappel du site)."""
+    img = Image.new("RGBA", (W, H), NAVY + (alpha,))
+    if alpha < 255:
+        img.save(path)
+        return path
+    d = ImageDraw.Draw(img)
+    lg = _logo(260)
+    img.alpha_composite(lg, ((W - lg.width) // 2, 560))
+    d.text((W // 2, 920), "L'article complet", font=font(F_BLACK, 72), fill=WHITE, anchor="mm")
+    d.text((W // 2, 1010), "sur quidam-hebdo.com", font=font(F_BOLD, 52), fill=BLUE, anchor="mm")
+    d.rectangle([W // 2 - 32, 1080, W // 2 + 32, 1086], fill=BLUE)
+    d.line([120, 1500, W - 120, 1500], fill=(255, 255, 255, 70), width=2)
+    d.text((120, 1530), "PRESSE DU LOT-ET-GARONNE  /  AGEN", font=font(F_BOLD, 30), fill=SOFT)
     img.save(path)
     return path
 
@@ -190,7 +237,9 @@ def render(item, script, photo_paths, out_path, workdir):
 
     # 2. calque texte (marque, accroche, sous-titres) sur toute la durée
     timeline = []  # (png, durée)
-    blank = overlay_png(os.path.join(workdir, "ov_blank.png"), None, script["hook"])
+    meta = " / ".join(x for x in (_date_fr(item.get("date") or ""), "LOT-ET-GARONNE") if x)
+    label = (item.get("categories") or ["L'actu"])[-1] if item.get("source") == "site" else "L'actu"
+    blank = overlay_png(os.path.join(workdir, "ov_blank.png"), None, script["hook"], meta, label)
     first = spans[0][0]
     if first > 0.02:
         timeline.append((blank, first))
@@ -204,12 +253,19 @@ def render(item, script, photo_paths, out_path, workdir):
         for k, c in enumerate(chunks):
             dur = (en - st) * weights[k] / sum(weights)
             if k == len(chunks) - 1:
-                dur = nxt - acc
+                dur = (nxt if i + 1 < len(beats) else en + 0.3) - acc
             hook = script["hook"] if i == 0 else None
-            png = overlay_png(os.path.join(workdir, f"ov{n}.png"), c, hook)
+            png = overlay_png(os.path.join(workdir, f"ov{n}.png"), c, hook, meta, label if hook else None)
             n += 1
             timeline.append((png, max(dur, 0.05)))
             acc += dur
+    # carte de fin en fondu
+    end_start = spans[-1][1] + 0.3
+    steps = 8
+    for k in range(1, steps + 1):
+        a = int(255 * k / steps)
+        p = endcard_png(os.path.join(workdir, f"end{k}.png"), a if k < steps else 255)
+        timeline.append((p, 0.05 if k < steps else max(total - end_start - 0.05 * (steps - 1), 0.5)))
     lst = os.path.join(workdir, "overlay.txt")
     with open(lst, "w") as f:
         for p, dur in timeline:
