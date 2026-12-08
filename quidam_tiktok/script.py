@@ -85,3 +85,20 @@ def build(article: dict, n_points: int = 3) -> dict:
     tags = " ".join(dict.fromkeys(tags))
     caption = f"{article['title']}\n\n👉 Article complet sur quidam-hebdo.com (lien en bio)\n\n{tags} {BASE_TAGS}".strip()
     return {"slides": slides, "caption": caption[:2200]}
+
+
+def build_beats(item):
+    """Script de secours (sans Gemini) au format reportage : hook + temps + légende."""
+    old = build({**item, "paragraphs": item.get("paragraphs") or item["text"].split("\n")})
+    beats, photo = [], 0
+    n = max(1, len(item["photos"]))
+    for s in old["slides"]:
+        if s["kind"] == "cta":
+            text = "Tous les détails sont à retrouver sur Quidam."
+        else:
+            text = s["voice"]
+        beats.append({"text": text, "photo": photo % n})
+        photo += 1
+    t = item["title"].split(" : ")[0] if " : " in item["title"] else item["title"]
+    hook = " ".join(t.split()[:7]).strip(" :,;«»")
+    return {"hook": hook, "beats": beats, "caption": old["caption"]}

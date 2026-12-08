@@ -45,8 +45,15 @@ def fetch_latest(per_page: int = 10) -> list[dict]:
         media = p.get("_embedded", {}).get("wp:featuredmedia", [{}])[0] or {}
         sizes = media.get("media_details", {}).get("sizes", {})
         image = (sizes.get("large") or sizes.get("full") or {}).get("source_url") or media.get("source_url")
+        imgs = re.findall(r'<img[^>]+src="([^"]+/wp-content/uploads/[^"]+)"', p["content"]["rendered"])
+        imgs = [u for u in imgs if not re.search(r"-\d{2,3}x\d{2,3}\.", u)]
+        photos = list(dict.fromkeys(([image] if image else []) + imgs))
+        paragraphs = _paragraphs(p["content"]["rendered"])
         articles.append(
             {
+                "photos": photos,
+                "text": "\n".join(paragraphs),
+                "source": "site",
                 "id": p["id"],
                 "date": p["date"],
                 "link": p["link"],

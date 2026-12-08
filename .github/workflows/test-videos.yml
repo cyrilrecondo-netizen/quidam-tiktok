@@ -5,9 +5,12 @@ on:
       count:
         description: "Nombre de vidéos"
         default: "3"
-      voice:
-        description: "Voix Edge TTS"
-        default: "fr-FR-VivienneMultilingualNeural"
+      source:
+        description: "Source (auto, site, instagram)"
+        default: "auto"
+      engine:
+        description: "Moteur de voix (pocket ou edge)"
+        default: "pocket"
 permissions:
   contents: write
 jobs:
@@ -19,11 +22,19 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - run: pip install -r requirements.txt
-      - run: python -m quidam_tiktok.main --voices
-      - run: python -m quidam_tiktok.main --test "${{ inputs.count }}"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-pocket-tts-v1
+      - run: |
+          SRC=""
+          if [ "${{ inputs.source }}" != "auto" ]; then SRC="--source ${{ inputs.source }}"; fi
+          python -m quidam_tiktok.main --test "${{ inputs.count }}" $SRC
         env:
-          TTS_VOICE: ${{ inputs.voice }}
+          TTS_ENGINE: ${{ inputs.engine }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
       - uses: actions/upload-artifact@v4
         with:
           name: videos-test

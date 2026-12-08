@@ -1,0 +1,98 @@
+"""Écrit le texte façon reportage avec l'API Gemini (offre gratuite).
+Sans clé GEMINI_API_KEY, ou en cas d'erreur, on revient au script par modèles."""
+import json
+import os
+import re
+
+import requests
+
+BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+PROMPT = """Tu es journaliste pour Quidam, média local du Lot-et-Garonne (Agen, Villeneuve-sur-Lot).
+À partir du contenu ci-dessous, écris la voix off d'une courte vidéo TikTok façon reportage télé.
+
+Règles :
+- Français naturel, fluide, à l'oral, ton posé et chaleureux, comme un reportage de journal télévisé local.
+- Une seule narration continue de 70 à 110 mots (30 à 40 secondes), découpée en 4 à 6 « temps ».
+- Chaque temps fait une ou deux phrases et s'enchaîne naturellement avec le suivant (pas de liste).
+- Le premier temps accroche immédiatement (le fait le plus fort), sans « Bonjour ».
+- Le dernier temps conclut et invite à lire la suite sur Quidam.
+- N'invente AUCUN fait, chiffre, nom ou citation : utilise uniquement le contenu fourni.
+- Pas d'opinion. Respecte la présomption d'innocence (conditionnel, « mis en cause »).
+- Écris les nombres et sigles comme ils se prononcent si besoin (ex. « SUA » reste « SUA »).
+- Pour chaque temps, choisis la photo la plus adaptée parmi {n_photos} photos (index 0 à {last}), en variant.
+- "hook" : titre écran de 3 à 7 mots, percutant, sans point final.
+- "caption" : légende TikTok de 1 à 2 phrases (max 250 caractères), puis 4 à 6 hashtags locaux pertinents.
+
+Réponds uniquement en JSON :
+{{"hook": "...", "beats": [{{"text": "...", "photo": 0}}], "caption": "...", "hashtags": ["#Agen", "..."]}}
+
+CONTENU :
+Titre : {title}
+{text}
+"""
+
+_model_cache = None
+
+
+def _pick_model(key):
+    global _model_cache
+    if _model_cache:
+        return _model_cache
+    if os.environ.get("GEMINI_MODEL"):
+        _model_cache = os.environ["GEMINI_MODEL"]
+        return _model_cache
+    r = requests.get(f"{BASE}/models", params={"key": key, "pageSize": 200}, timeout=30)
+    r.raise_for_status()
+    names = []
+    for m in r.json().get("models", []):
+        name = m["name"].split("/")[-1]
+        if "generateContent" not in m.get("supportedGenerationMethods", []):
+            continue
+        if "flash" not in name or any(x in name for x in ("image", "tts", "live", "audio", "exp", "thinking", "8b")):
+            continue
+        names.append(name)
+
+    def score(n):
+        v = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        ver = float(v.group(1)) if v else 0
+        # on préfère « flash » à « flash-lite », et les versions stables aux previews
+        return (ver, "lite" not in n, "preview" not in n, "latest" in n)
+
+    names.sort(key=score, reverse=True)
+    if not names:
+        raise RuntimeError("Aucun modèle Gemini Flash disponible")
+    _model_cache = names[0]
+    print(f"Modèle Gemini : {_model_cache}")
+    return _model_cache
+
+
+def write_script(item):
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return None
+    n = max(1, len(item["photos"]))
+    prompt = PROMPT.format(n_photos=n, last=n - 1, title=item["title"], text=item["text"][:6000])
+    model = _pick_model(key)
+    r = requests.post(
+        f"{BASE}/models/{model}:generateContent",
+        params={"key": key},
+        json={
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.6, "responseMimeType": "application/json"},
+        },
+        timeout=120,
+    )
+    r.raise_for_status()
+    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+    data = json.loads(text)
+    beats = [
+        {"text": b["text"].strip(), "photo": int(b.get("photo", 0)) % n}
+        for b in data["beats"]
+        if b.get("text", "").strip()
+    ]
+    if not 3 <= len(beats) <= 8:
+        raise ValueError("Script Gemini inattendu")
+    tags = " ".join(t if t.startswith("#") else "#" + t for t in data.get("hashtags", []))
+    caption = (data.get("caption", item["title"]).strip() + "\n\n" + tags + " #Quidam").strip()
+    return {"hook": data.get("hook", item["title"]).strip(), "beats": beats, "caption": caption[:2200]}

@@ -1,13 +1,18 @@
 """Point d'entrée.
 
-  python -m quidam_tiktok.main --test 3   -> génère 3 vidéos test, ne publie rien
-  python -m quidam_tiktok.main            -> nouveaux articles uniquement (publication branchée plus tard)
+  python -m quidam_tiktok.main --test 3      -> génère 3 vidéos test, ne publie rien
+  python -m quidam_tiktok.main --voices      -> échantillons de voix
+  python -m quidam_tiktok.main               -> nouveaux contenus uniquement (publication branchée plus tard)
+
+Source : Instagram de Quidam L'Actu si INSTAGRAM_TOKEN est défini, sinon le site quidam-hebdo.com
+(forcer avec --source site|instagram).
 """
 import argparse
 import json
 import os
+import traceback
 
-from . import dedupe, render, script, source
+from . import dedupe, gemini, instagram, reportage, script, source
 
 STATE = "state/published.json"
 
@@ -25,35 +30,66 @@ def save_state(ids):
         json.dump(sorted(ids), f)
 
 
-def make_video(article, out_dir):
+def fetch(src):
+    if src == "instagram":
+        return instagram.fetch_latest(20)
+    return [a for a in source.fetch_latest(30) if source.is_publishable(a) and a["photos"]]
+
+
+def write(item):
+    try:
+        sc = gemini.write_script(item)
+        if sc:
+            print("Texte : Gemini")
+            return sc
+    except Exception:
+        traceback.print_exc()
+        print("Gemini indisponible, texte par modèles")
+    return script.build_beats(item)
+
+
+def make_video(item, out_dir):
     os.makedirs(out_dir, exist_ok=True)
-    work = os.path.join("build", str(article["id"]))
+    work = os.path.join("build", str(item["id"]))
     os.makedirs(work, exist_ok=True)
-    photo = None
-    if article["image"]:
-        photo = source.download(article["image"], os.path.join(work, "photo"))
-    sc = script.build(article)
-    out = os.path.join(out_dir, f"{article['id']}.mp4")
-    render.render(article, sc, photo, out, work)
-    with open(os.path.join(out_dir, f"{article['id']}.txt"), "w") as f:
-        f.write(sc["caption"] + "\n\n---\n" + article["link"] + "\n")
-    print(f"OK {article['id']} {article['title']}")
-    return out, sc
+    photos = []
+    for k, url in enumerate(item["photos"][:8]):
+        try:
+            photos.append(source.download(url, os.path.join(work, f"photo{k}")))
+        except Exception as e:
+            print(f"Photo ignorée ({e})")
+    if not photos:
+        print(f"Pas de photo, ignoré : {item['title']}")
+        return None
+    sc = write(item)
+    out = os.path.join(out_dir, f"{item['id']}.mp4")
+    reportage.render(item, sc, photos, out, work)
+    with open(os.path.join(out_dir, f"{item['id']}.txt"), "w") as f:
+        f.write(sc["caption"] + "\n\n---\nAccroche : " + sc["hook"] + "\n\n")
+        f.write("\n".join(b["text"] for b in sc["beats"]) + "\n\n" + (item["link"] or "") + "\n")
+    print(f"OK {item['id']} {item['title']}")
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voices", action="store_true", help="échantillons de voix")
     ap.add_argument("--test", type=int, default=0, help="générer N vidéos test sans publier")
+    ap.add_argument("--source", choices=["site", "instagram"], default=None)
     args = ap.parse_args()
 
-    articles = [a for a in source.fetch_latest(30) if source.is_publishable(a)]
     if args.voices:
+        from . import render
         render.voice_samples("out")
         return
+
+    src = args.source or ("instagram" if instagram.available() else "site")
+    print(f"Source : {src}")
+    items = fetch(src)
+
     if args.test:
         chosen = []
-        for a in articles:
+        for a in items:
             if dedupe.is_duplicate(a, chosen):
                 print(f"Doublon ignoré : {a['title']}")
                 continue
@@ -66,10 +102,10 @@ def main():
 
     seen = load_state()
     if not seen:  # premier lancement : on mémorise l'existant sans rien publier
-        save_state({a["id"] for a in articles})
+        save_state({a["id"] for a in items})
         print("État initialisé.")
         return
-    for a in reversed(articles):
+    for a in reversed(items):
         if a["id"] in seen:
             continue
         make_video(a, "out")
