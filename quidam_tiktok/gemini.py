@@ -3,6 +3,7 @@ Sans clé GEMINI_API_KEY, ou en cas d'erreur, on revient au script par modèles.
 import json
 import os
 import re
+import time
 
 import requests
 
@@ -77,15 +78,17 @@ def write_script(item):
     n = max(1, len(item["photos"]))
     prompt = PROMPT.format(n_photos=n, last=n - 1, title=item["title"], text=item["text"][:6000])
     model = _pick_model(key)
-    r = requests.post(
-        f"{BASE}/models/{model}:generateContent",
-        params={"key": key},
-        json={
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": float(os.environ.get("GEMINI_TEMPERATURE", "0.6")), "responseMimeType": "application/json"},
-        },
-        timeout=120,
-    )
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": float(os.environ.get("GEMINI_TEMPERATURE", "0.6")),
+                             "responseMimeType": "application/json"},
+    }
+    # l'offre gratuite renvoie parfois 429/503 : on réessaie avec une attente croissante
+    for attempt in range(5):
+        r = requests.post(f"{BASE}/models/{model}:generateContent", params={"key": key}, json=body, timeout=120)
+        if r.status_code not in (429, 500, 503):
+            break
+        time.sleep(15 * (attempt + 1))
     r.raise_for_status()
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     data = json.loads(text)
