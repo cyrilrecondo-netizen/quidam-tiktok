@@ -62,7 +62,8 @@ def fetch_latest(per_page: int = 10) -> list[dict]:
 
 
 def is_publishable(article: dict) -> bool:
-    return not (set(article["category_slugs"]) & EXCLUDED_CATEGORY_SLUGS)
+    # les slugs du site sont déclinés par zone (ex. faits-divers-agen)
+    return not any(s.startswith(x) for s in article["category_slugs"] for x in EXCLUDED_CATEGORY_SLUGS)
 
 
 def download(url: str, path: str) -> str:

@@ -67,7 +67,16 @@ def build(article: dict, n_points: int = 3) -> dict:
         }
     )
 
-    tags = [HASHTAGS[s] for s in article["category_slugs"] if s in HASHTAGS]
+    tags = []
+    for slug in article["category_slugs"]:
+        for key, tag in HASHTAGS.items():
+            # « agriculture-lot-et-garonne » -> #Agriculture ; zones exactes seulement
+            if slug == key or (key not in ("agen", "villeneuve-sur-lot") and slug.startswith(key + "-")):
+                tags.append(tag)
+        if slug.endswith("-agen") or slug == "agglomeration-dagen":
+            tags.append("#Agen")
+        if slug.endswith("-villeneuve-sur-lot"):
+            tags.append("#VilleneuveSurLot")
     tags = " ".join(dict.fromkeys(tags))
     caption = f"{article['title']}\n\n👉 Article complet sur quidam-hebdo.com (lien en bio)\n\n{tags} {BASE_TAGS}".strip()
     return {"slides": slides, "caption": caption[:2200]}
