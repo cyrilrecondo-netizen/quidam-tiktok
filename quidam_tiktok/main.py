@@ -7,7 +7,7 @@ import argparse
 import json
 import os
 
-from . import render, script, source
+from . import dedupe, render, script, source
 
 STATE = "state/published.json"
 
@@ -43,12 +43,24 @@ def make_video(article, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--voices", action="store_true", help="échantillons de voix")
     ap.add_argument("--test", type=int, default=0, help="générer N vidéos test sans publier")
     args = ap.parse_args()
 
-    articles = [a for a in source.fetch_latest(15) if source.is_publishable(a)]
+    articles = [a for a in source.fetch_latest(30) if source.is_publishable(a)]
+    if args.voices:
+        render.voice_samples("out")
+        return
     if args.test:
-        for a in articles[: args.test]:
+        chosen = []
+        for a in articles:
+            if dedupe.is_duplicate(a, chosen):
+                print(f"Doublon ignoré : {a['title']}")
+                continue
+            chosen.append(a)
+            if len(chosen) == args.test:
+                break
+        for a in chosen:
             make_video(a, "out")
         return
 
