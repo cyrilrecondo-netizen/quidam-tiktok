@@ -1,0 +1,38 @@
+{
+ "edge-vivienne-lent": {
+  "wer": 0.135,
+  "mots_min": 150,
+  "duree": 29.6,
+  "transcription": "C'est un match perdu. La centrale de Goldfesch n'acquérira pas de nouveaux réacteurs EPR2. Le président de la République a finalement tranché en faveur de la Gironde et du site de Blais. Pour Frédéric Péchavie, président de la CCI de l'OTGaronne, le poids politique a fait pencher la balance. Près de la moitié des salariés de la centrale habitent pourtant dans la Genève. Retrouvez son analyse complète sur Kidam."
+ },
+ "edge-vivienne": {
+  "wer": 0.122,
+  "mots_min": 160,
+  "duree": 27.7,
+  "transcription": "C'est un match perdu. La centrale de Goldfesch n'accueillera pas de nouveaux réacteurs EPR2. Le président de la République a finalement tranché en faveur de la Gironde et du site de Blais. Pour Frédéric Péchalli, président de la CCI de l'OT Garone, le poids politique a fait pencher la balance. Près de la moitié des salariés de la centrale habitent pourtant dans la Genève. Retrouvez son analyse complète sur Kidam."
+ },
+ "edge-denise-lent": {
+  "wer": 0.135,
+  "mots_min": 150,
+  "duree": 29.6,
+  "transcription": "C'est un match perdu. La centrale de Goldfesch n'acquérira pas de nouveaux réacteurs EPR2. Le président de la République a finalement tranché en faveur de la Gironde et du site de Blais. Pour Frédéric Péchaville, président de la CCI de l'OTGaronne, le poids politique a fait pencher la balance. Près de la moitié des salariés de la centrale habitent pourtant dans la Genève. Retrouvez son analyse complète sur Kidam."
+ },
+ "edge-remy-lent": {
+  "wer": 0.122,
+  "mots_min": 156,
+  "duree": 28.4,
+  "transcription": "C'est un match perdu. La centrale de Goldfesch n'accueillera pas de nouveaux réacteurs EPR2. Le président de la République a finalement tranché en faveur de la Gironde et du site de Blay. Pour Frédéric P. Chavie, président de la CCI de Lotte-Garonne, le poids politique a fait pencher la balance. Près de la moitié des salariés de la centrale habitent pourtant dans la Genève. Retrouvez son analyse complète sur Kidam."
+ },
+ "edge-henri-lent": {
+  "wer": 0.203,
+  "mots_min": 159,
+  "duree": 27.8,
+  "transcription": "C'est un match perdu. La centrale de Goldfesch n'accueillera pas de nouveaux réacteurs EPR2. Le président de la République a finalement tranché en faveur de la Gironde et du site de Blais. Pour Frédéric Péchavie, président de la CCI de l'OTGaronne, le poids politique a fait pencher la balance. Près de la moitié des salariés de la centrale habitent pourtant dans la Genève. Retrouvez son analyse complète sur Kidam. Merci d'avoir regardé cette vidéo !"
+ },
+ "edge-eloise-lent": {
+  "wer": 0.135,
+  "mots_min": 150,
+  "duree": 29.6,
+  "transcription": "C'est un match perdu. La centrale de Goldfesch n'acquérira pas de nouveaux réacteurs EPR2. Le président de la République a finalement tranché en faveur de la Gironde et du site de Blais. Pour Frédéric Péchavie, président de la CCI de l'OTGaronne, le poids politique a fait pencher la balance. Près de la moitié des salariés de la centrale habitent pourtant dans la Genève. Retrouvez son analyse complète sur Kidam."
+ }
+}
