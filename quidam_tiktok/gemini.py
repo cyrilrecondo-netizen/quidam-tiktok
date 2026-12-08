@@ -93,6 +93,7 @@ def write_script(item):
     ]
     if not 3 <= len(beats) <= 8:
         raise ValueError("Script Gemini inattendu")
-    tags = " ".join(t if t.startswith("#") else "#" + t for t in data.get("hashtags", []))
-    caption = (data.get("caption", item["title"]).strip() + "\n\n" + tags + " #Quidam").strip()
+    tags = [t if t.startswith("#") else "#" + t for t in data.get("hashtags", [])] + ["#Quidam"]
+    tags = " ".join(dict.fromkeys(t.replace(" ", "") for t in tags))
+    caption = (re.sub(r"(\s#\w+)+\s*$", "", data.get("caption", item["title"])).strip() + "\n\n" + tags).strip()
     return {"hook": data.get("hook", item["title"]).strip(), "beats": beats, "caption": caption[:2200]}
