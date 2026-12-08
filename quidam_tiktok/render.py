@@ -153,7 +153,7 @@ def word_times(words, marks):
         nw = _norm(w)
         found = None
         if nw:
-            for k in range(j, min(j + 4, len(marks))):
+            for k in range(j, min(j + 9, len(marks))):
                 nm = _norm(marks[k][1])
                 if nm and (nm in nw or nw in nm):
                     found = k
@@ -210,30 +210,99 @@ def slide_clip(base, slide, idx, total, workdir):
     return mp4, dur
 
 
+def _frames_for(words, times, start, end):
+    """Images d'une carte entre start et end (temps absolus) : liste (mot en cours, durée)."""
+    frames = [(-1, max(times[0] - start, 0.04))] if words else []
+    for k in range(len(words)):
+        nxt = times[k + 1] if k + 1 < len(words) else min(times[k] + 0.4, end)
+        frames.append((k, max(nxt - times[k], 0.04)))
+    used = sum(x for _, x in frames)
+    frames.append((len(words), max(end - start - used, 0.05)))
+    return frames
+
+
 def render(article, script, photo_path, out_path, workdir):
+    """Une seule voix off continue (un seul passage de synthèse, intonation naturelle),
+    les cartes s'enchaînent en fondu au rythme de la narration."""
     os.makedirs(workdir, exist_ok=True)
     base = background(photo_path)
     slides = script["slides"]
-    clips = [slide_clip(base, s, i, len(slides), workdir) for i, s in enumerate(slides)]
+    mp3 = os.path.join(workdir, "voix.mp3")
+    narration = " ".join(s["voice"] for s in slides)
+    marks = asyncio.run(_tts(narration, mp3))
+    total = duration(mp3) + 0.8
 
-    # fondus enchaînés entre cartes ; l'audio est raccourci d'autant (sur le silence de fin)
-    inputs, vf, af = [], [], []
-    for p, _ in clips:
+    # instant de début de chaque carte = premier mot de sa phrase dans la voix
+    starts, per_slide, j = [], [], 0
+    for s in slides:
+        vwords = s["voice"].split()
+        j0 = j
+        times = []
+        for w in vwords:
+            nw = _norm(w)
+            for k in range(j, min(j + 5, len(marks))):
+                nm = _norm(marks[k][1])
+                if nw and nm and (nm in nw or nw in nm):
+                    j = k + 1
+                    break
+        starts.append(marks[j0][0] if j0 < len(marks) else (starts[-1] + 1 if starts else 0))
+        per_slide.append((j0, j))
+    starts[0] = 0.0
+
+    clips = []
+    for i, s in enumerate(slides):
+        st = starts[i]
+        en = starts[i + 1] if i + 1 < len(slides) else total
+        ch = chrome(base, i, len(slides), s["kind"])
+        words = s["text"].split()
+        path = F_BLACK if s["kind"] in ("title", "cta") else F_BOLD
+        layout = fit(ImageDraw.Draw(ch), words, path, TEXT_MAX_W, PANEL_BOTTOM - PANEL_TOP - 190,
+                     78 if s["kind"] == "title" else 66)
+        j0, j1 = per_slide[i]
+        local = marks[j0:j1]
+        if s["kind"] != "cta" and len(local) >= len(words) * 0.6:
+            times = [min(max(t, st), en) for t in word_times(words, local)]
+            frames = _frames_for(words, times, st, en)
+        else:
+            frames = [(len(words), en - st)]
+        # chaque carte (sauf la dernière) déborde de XFADE pour le fondu
+        if i + 1 < len(slides):
+            k, d = frames[-1]
+            frames[-1] = (k, d + XFADE)
+        lst = os.path.join(workdir, f"s{i}.txt")
+        cache = {}
+        with open(lst, "w") as f:
+            for spoken, secs in frames:
+                if spoken not in cache:
+                    png = os.path.join(workdir, f"s{i}_{spoken + 1}.png")
+                    text_frame(ch, layout, spoken).save(png)
+                    cache[spoken] = png
+                f.write(f"file '{os.path.abspath(cache[spoken])}'\nduration {secs:.3f}\n")
+            f.write(f"file '{os.path.abspath(cache[frames[-1][0]])}'\n")
+        length = sum(x for _, x in frames)
+        mp4 = os.path.join(workdir, f"s{i}.mp4")
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
+             "-vf", f"fps={FPS},format=yuv420p", "-t", f"{length:.3f}",
+             "-c:v", "libx264", "-preset", "medium", "-crf", "19", mp4],
+            check=True,
+        )
+        clips.append(mp4)
+
+    inputs, vf, prev = [], [], "[0:v]"
+    for p in clips:
         inputs += ["-i", p]
-    offset, prev = 0.0, "[0:v]"
     for i in range(1, len(clips)):
-        offset += clips[i - 1][1] - XFADE
         out = f"[v{i}]"
-        vf.append(f"{prev}[{i}:v]xfade=transition=fade:duration={XFADE}:offset={offset:.3f}{out}")
+        vf.append(f"{prev}[{i}:v]xfade=transition=fade:duration={XFADE}:offset={starts[i]:.3f}{out}")
         prev = out
-    for i, (_, dur) in enumerate(clips):
-        cut = dur - XFADE if i < len(clips) - 1 else dur
-        af.append(f"[{i}:a]atrim=0:{cut:.3f},asetpts=PTS-STARTPTS[a{i}]")
-    af.append("".join(f"[a{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=0:a=1[aout]")
+    graph = ";".join(vf) if vf else "[0:v]null[vout]"
+    vmap = prev if vf else "[vout]"
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(vf + af),
-         "-map", prev, "-map", "[aout]", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path],
+        ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-i", mp3, "-filter_complex", graph,
+         "-map", vmap, "-map", f"{len(clips)}:a", "-af", "apad", "-t", f"{total:.3f}",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path],
         check=True,
     )
     return out_path

@@ -54,12 +54,15 @@ def build(article: dict, n_points: int = 3) -> dict:
             break
     if not points and article["excerpt"]:
         points = [_shorten(s) for s in _sentences(article["excerpt"])[:n_points]]
-    for pt in points:
-        slides.append({"kind": "point", "text": pt, "voice": pt})
+    # petites liaisons orales pour une narration continue, façon reportage
+    links = ["", "Et ce n'est pas tout.", "Autre élément important."]
+    for n, pt in enumerate(points):
+        lead = links[n] if n < len(links) else ""
+        slides.append({"kind": "point", "text": pt, "voice": (lead + " " + pt).strip()})
 
     quote = _find_quote(article["paragraphs"])
     if quote and all(quote.strip("« »")[:30] not in pt for pt in points):
-        slides.append({"kind": "quote", "text": quote, "voice": quote.strip("« »")})
+        slides.append({"kind": "quote", "text": quote, "voice": "Une phrase résume bien la situation : " + quote.strip("« »") + "."})
 
     slides.append(
         {
