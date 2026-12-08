@@ -15,6 +15,9 @@ Règles :
 - Français naturel, fluide, à l'oral, ton posé et chaleureux, comme un reportage de journal télévisé local.
 - Une seule narration continue de 70 à 110 mots (30 à 40 secondes), découpée en 4 à 6 « temps ».
 - Chaque temps fait une ou deux phrases et s'enchaîne naturellement avec le suivant (pas de liste).
+- Phrases courtes et simples (20 mots maximum), faciles à dire à voix haute, avec une ponctuation
+  claire (virgules, points) qui marque les respirations d'un présentateur. Pas de parenthèses,
+  pas de tirets, pas d'abréviations ni de sigles obscurs (écris « la CCI » mais « le président » plutôt que « PDG »).
 - Le premier temps accroche immédiatement (le fait le plus fort), sans « Bonjour ».
 - Le dernier temps conclut et invite à lire la suite sur Quidam.
 - N'invente AUCUN fait, chiffre, nom ou citation : utilise uniquement le contenu fourni.
