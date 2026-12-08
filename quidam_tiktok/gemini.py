@@ -79,7 +79,7 @@ def write_script(item):
         params={"key": key},
         json={
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.6, "responseMimeType": "application/json"},
+            "generationConfig": {"temperature": float(os.environ.get("GEMINI_TEMPERATURE", "0.6")), "responseMimeType": "application/json"},
         },
         timeout=120,
     )

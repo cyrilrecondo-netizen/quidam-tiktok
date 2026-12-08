@@ -142,6 +142,34 @@ def _chunks(text):
     return out
 
 
+MUSIC_FILE = os.path.join(HERE, "..", "assets", "music.mp3")
+PAD = (
+    "0.045*sin(2*PI*110*t)*(0.65+0.35*sin(2*PI*0.06*t))"
+    "+0.035*sin(2*PI*164.81*t)*(0.6+0.4*sin(2*PI*0.045*t+1.3))"
+    "+0.03*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*0.08*t+2.1))"
+    "+0.02*sin(2*PI*261.63*t)*(0.5+0.5*sin(2*PI*0.05*t+0.4))"
+    "+0.018*sin(2*PI*329.63*t)*(0.5+0.5*sin(2*PI*0.09*t+2.8))"
+)
+
+
+def music_bed(total, out):
+    """Nappe musicale discrète sous la voix : assets/music.mp3 si fourni (musique libre de droits),
+    sinon une nappe d'ambiance générée."""
+    if os.path.exists(MUSIC_FILE):
+        src = ["-stream_loop", "-1", "-i", MUSIC_FILE]
+        af = "volume=0.22"
+    else:
+        src = ["-f", "lavfi", "-i", f"aevalsrc='{PAD}':s=44100:d={total + 1}"]
+        af = "lowpass=f=900,aecho=0.8:0.6:180|370:0.35|0.2,volume=0.9"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", *src, "-t", f"{total:.3f}",
+         "-af", f"{af},afade=t=in:d=1.2,afade=t=out:st={max(total - 1.5, 0):.3f}:d=1.5",
+         "-ar", "44100", "-ac", "2", out],
+        check=True,
+    )
+    return out
+
+
 def render(item, script, photo_paths, out_path, workdir):
     os.makedirs(workdir, exist_ok=True)
     beats = script["beats"]
@@ -198,14 +226,19 @@ def render(item, script, photo_paths, out_path, workdir):
             f"{prev}[{i}:v]xfade=transition=fade:duration={XFADE}:offset={max(starts[i] - XFADE, 0.01):.3f}[x{i}]"
         )
         prev = f"[x{i}]"
-    ov_idx, a_idx = len(clips), len(clips) + 1
+    ov_idx, a_idx, m_idx = len(clips), len(clips) + 1, len(clips) + 2
+    bed = music_bed(total, os.path.join(workdir, "music.wav"))
     graph.append(f"[{ov_idx}:v]format=rgba,fps={FPS}[ov]")
     graph.append(f"{prev}[ov]overlay=0:0:shortest=0:format=auto,format=yuv420p[v]")
+    # la musique s'efface automatiquement quand la voix parle (ducking)
+    graph.append(f"[{a_idx}:a]apad,atrim=0:{total:.3f},aformat=channel_layouts=stereo,asplit=2[vo][sc]")
+    graph.append(f"[{m_idx}:a][sc]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=600[duck]")
+    graph.append("[vo][duck]amix=inputs=2:duration=first:normalize=0[a]")
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", *inputs,
-         "-f", "concat", "-safe", "0", "-i", lst, "-i", voice,
-         "-filter_complex", ";".join(graph), "-map", "[v]", "-map", f"{a_idx}:a",
-         "-af", "apad", "-t", f"{total:.3f}",
+         "-f", "concat", "-safe", "0", "-i", lst, "-i", voice, "-i", bed,
+         "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]",
+         "-t", f"{total:.3f}",
          "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-c:a", "aac", "-b:a", "192k",
          "-movflags", "+faststart", out_path],
         check=True,

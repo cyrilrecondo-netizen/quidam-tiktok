@@ -1,0 +1,65 @@
+name: Comparer les voix
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Source (site ou instagram)"
+        default: "site"
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [pocket, edge, chatterbox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Dépendances
+        run: |
+          pip install edge-tts pillow requests scipy
+          if [ "${{ matrix.engine }}" = "chatterbox" ]; then
+            pip install chatterbox-tts
+          else
+            pip install torch --index-url https://download.pytorch.org/whl/cpu
+            pip install pocket-tts
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ matrix.engine }}-v1
+      - run: python -m quidam_tiktok.main --test 1 --source "${{ inputs.source }}"
+        env:
+          TTS_ENGINE: ${{ matrix.engine }}
+          GEMINI_TEMPERATURE: "0"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
+      - run: for f in out/*.mp4; do mv "$f" "out/voix-${{ matrix.engine }}.mp4"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voix-${{ matrix.engine }}
+          path: out/
+  publish:
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: |
+          git config user.name "quidam-bot"
+          git config user.email "quidam-bot@users.noreply.github.com"
+          git checkout --orphan compare-voices
+          git rm -rfq --cached .
+          git add -f out/
+          git commit -qm "Comparaison des voix $(date -u +%F_%H%M)"
+          git push -f origin compare-voices
