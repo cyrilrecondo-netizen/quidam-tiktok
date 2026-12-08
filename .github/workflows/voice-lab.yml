@@ -1,0 +1,57 @@
+name: Banc d'essai des voix
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [edge, pocket, chatterbox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Dépendances
+        run: |
+          pip install edge-tts scipy faster-whisper
+          if [ "${{ matrix.group }}" = "chatterbox" ]; then
+            pip install chatterbox-tts
+          elif [ "${{ matrix.group }}" = "pocket" ]; then
+            pip install torch --index-url https://download.pytorch.org/whl/cpu
+            pip install pocket-tts
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-lab-${{ matrix.group }}-v1
+      - run: python -m quidam_tiktok.voice_lab
+        env:
+          LAB_GROUP: ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-${{ matrix.group }}
+          path: out/voice-lab/
+  publish:
+    needs: lab
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out/voice-lab
+          merge-multiple: true
+      - run: |
+          git config user.name "quidam-bot"
+          git config user.email "quidam-bot@users.noreply.github.com"
+          git checkout --orphan voice-lab
+          git rm -rfq --cached .
+          git add -f out/
+          git commit -qm "Banc d'essai des voix $(date -u +%F_%H%M)"
+          git push -f origin voice-lab
