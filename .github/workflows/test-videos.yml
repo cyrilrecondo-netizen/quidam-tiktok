@@ -10,7 +10,7 @@ on:
         default: "auto"
       engine:
         description: "Moteur de voix (pocket ou edge)"
-        default: "pocket"
+        default: "edge"
 permissions:
   contents: write
 jobs:

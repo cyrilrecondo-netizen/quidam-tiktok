@@ -7,7 +7,29 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CUSTOM_VOICE = os.path.join(HERE, "..", "voices", "quidam.wav")
-ENGINE = os.environ.get("TTS_ENGINE", "pocket")
+# Edge = diction la plus nette au banc d'essai (Whisper), débit journalistique ~150 mots/min
+ENGINE = os.environ.get("TTS_ENGINE", "edge")
+EDGE_RATE = os.environ.get("TTS_RATE", "-10%")
+
+# Prononciation des noms locaux (appliquée à la voix seulement, jamais aux sous-titres)
+LEXICON = {
+    "Golfech": "Golfèche",
+    "Agenais": "Ajenais",
+    "Agenaise": "Ajenaise",
+    "Blaye": "Blaille",
+    "Péchavy": "Péchavi",
+    "SUA": "S U A",
+    "CCI 47": "CCI de Lot-et-Garonne",
+    "EPR2": "EPR 2",
+}
+
+
+def speakable(text):
+    import re as _re
+
+    for k, v in LEXICON.items():
+        text = _re.sub(rf"(?<![\w-]){_re.escape(k)}(?![\w-])", v, text)
+    return text.replace("«", "").replace("»", "").replace("  ", " ")
 GAP = float(os.environ.get("TTS_GAP", "0.24"))  # respiration entre deux temps (s)
 POCKET_MAX_TOKENS = int(os.environ.get("POCKET_MAX_TOKENS", "160"))
 
@@ -67,12 +89,12 @@ def _edge_continuous(beats, workdir):
     import edge_tts
 
     voice = os.environ.get("TTS_VOICE", "fr-FR-VivienneMultilingualNeural")
-    text = " ".join(b["text"] for b in beats)
+    text = " ".join(speakable(b["text"]) for b in beats)
     mp3 = os.path.join(workdir, "voix_edge.mp3")
     marks = []
 
     async def run():
-        com = edge_tts.Communicate(text, voice, rate="-3%", boundary="WordBoundary")
+        com = edge_tts.Communicate(text, voice, rate=EDGE_RATE, boundary="WordBoundary")
         with open(mp3, "wb") as f:
             async for c in com.stream():
                 if c["type"] == "audio":
@@ -84,7 +106,7 @@ def _edge_continuous(beats, workdir):
     out = os.path.join(workdir, "voix.wav")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3, "-af", MASTER, "-ar", "44100", out], check=True)
     # nombre de mots prononcés par temps (approximation par le nombre de mots écrits)
-    counts = [len([w for w in b["text"].split() if any(ch.isalnum() for ch in w)]) for b in beats]
+    counts = [len([w for w in speakable(b["text"]).split() if any(ch.isalnum() for ch in w)]) for b in beats]
     total_w = sum(counts)
     scale = len(marks) / max(1, total_w)
     spans, k = [], 0
@@ -118,7 +140,7 @@ def narrate(beats, workdir):
     say = _say_chatterbox if ENGINE == "chatterbox" else _say_pocket
     for i, b in enumerate(beats):
         wav = os.path.join(workdir, f"b{i}.wav")
-        say(b["text"], wav)
+        say(speakable(b["text"]), wav)
         # normalisation : même format pour tout, léger nettoyage des silences de bord
         norm = os.path.join(workdir, f"b{i}n.wav")
         subprocess.run(
