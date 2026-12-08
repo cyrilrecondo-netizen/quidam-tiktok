@@ -5,6 +5,7 @@ import unicodedata
 STOP = set("""
 alors aussi avec avoir avant cette comme dans depuis donc elle elles encore entre etre fait faire leur leurs mais meme moins notre nous pour plus sans selon sont tout tous toute toutes tres vous apres deux trois quand quoi dont ainsi
 annee annees france francais francaise ville departement lot garonne lotetgaronne agen agenais villeneuve article projet premier premiere nouveau nouvelle nouveaux grand grande
+conseil municipal maire mairie commune communes president presidente semaine samedi dimanche vendredi lundi mardi mercredi jeudi
 """.split())
 
 
@@ -31,6 +32,7 @@ def is_duplicate(article, others):
         otk, okw = title_keywords(o), keywords(o)
         shared_title = tk & otk
         overlap = len(kw & okw) / max(1, min(len(kw), len(okw)))
-        if len(shared_title) >= 2 or (shared_title and overlap >= 0.15) or overlap >= 0.35:
+        # un mot significatif commun aux deux titres (ex. « golfech », « agriculture ») suffit
+        if {w for w in shared_title if len(w) >= 5} or overlap >= 0.35:
             return True
     return False

@@ -43,11 +43,13 @@ def build(article: dict, n_points: int = 3) -> dict:
     slides = [{"kind": "title", "text": article["title"], "voice": article["title"]}]
 
     # points clés : première phrase de chaque paragraphe significatif
+    # phrases complètes et courtes (jamais coupées), une par paragraphe au maximum
     points = []
     for p in article["paragraphs"]:
-        s = _sentences(p)
-        if s:
-            points.append(_shorten(s[0]))
+        for s in _sentences(p):
+            if 40 <= len(s) <= MAX_POINT_CHARS and not s.endswith(":"):
+                points.append(s)
+                break
         if len(points) >= n_points:
             break
     if not points and article["excerpt"]:
