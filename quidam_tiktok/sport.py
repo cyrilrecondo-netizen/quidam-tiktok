@@ -1,0 +1,354 @@
+"""Contenus sport à partir de données officielles et factuelles (aucun article d'autres médias).
+
+SU Agen (PRO D2) : site officiel de la LNR, prod2.lnr.fr
+  - calendrier de la journée en cours (bloc « score-slider », JSON intégré à la page)
+  - classement général (tableau HTML)
+  - feuille de match (score, bonus, faits de match en JSON intégré)
+
+Deux types de vidéos :
+  - avant-match : le jour du match (ou la veille au soir) ;
+  - résultat : dès que la feuille de match indique « Match terminé ».
+Les photos d'illustration viennent uniquement des articles SUA de Quidam ; une carte
+« tableau d'affichage » aux couleurs de Quidam L'Actu est générée en première image.
+"""
+import datetime as dt
+import html
+import json
+import os
+import re
+from zoneinfo import ZoneInfo
+
+import requests
+from PIL import Image, ImageDraw
+
+from . import reportage
+
+BASE = "https://prod2.lnr.fr"
+UA = {"User-Agent": "Mozilla/5.0 (compatible; quidam-tiktok/1.0)"}
+PARIS = ZoneInfo("Europe/Paris")
+CLUB = "agen"
+CLUB_NAME = "SU Agen"
+
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+        "septembre", "octobre", "novembre", "décembre"]
+
+
+def _get(url):
+    r = requests.get(url, headers=UA, timeout=30)
+    r.raise_for_status()
+    return r.text
+
+
+def _attr_json(page, tag, name):
+    i = page.find("<" + tag)
+    if i < 0:
+        return None
+    j = page.find(name + "='", i)
+    if j < 0:
+        return None
+    j += len(name) + 2
+    k = page.find("'", j)
+    return json.loads(html.unescape(page[j:k]))
+
+
+def _slug(url):
+    return (url or "").rstrip("/").split("/club/")[-1]
+
+
+# ---------------------------------------------------------------- données
+
+def current_matches():
+    """Matches de la journée en cours (date, heure, diffuseur, statut, score, lien)."""
+    page = _get(f"{BASE}/calendrier-et-resultats")
+    weeks = _attr_json(page, "score-slider", ":weeks") or [{}]
+    out = []
+    for m in _attr_json(page, "score-slider", ":matches") or []:
+        kick = (m.get("timer") or {}).get("firstPeriodStartDate")
+        out.append({
+            "id": m["id"],
+            "week": weeks[0].get("name", ""),
+            "home": m["hosting_club"]["name"], "home_slug": _slug(m["hosting_club"]["url"]),
+            "away": m["visiting_club"]["name"], "away_slug": _slug(m["visiting_club"]["url"]),
+            "kickoff": dt.datetime.fromisoformat(kick) if kick else None,
+            "time": m.get("time", ""),
+            "tv": [b["name"] for b in m.get("broadcasters", [])],
+            "status": m.get("status"),
+            "score": m.get("score"),
+            "link": m.get("link"),
+            "postponed": m.get("is_postponed"),
+        })
+    return out
+
+
+def standings():
+    """Classement général : rang, club, points, joués, G/N/P, bonus, marqués, encaissés, diff, forme."""
+    page = _get(f"{BASE}/classement")
+    rows = page.split("table-line--ranking-scrollable")[1:]
+    table = []
+    for n, row in enumerate(rows, 1):
+        m = re.search(r'href="https://prod2\.lnr\.fr/club/([^"]+)"[^>]*>\s*([^<]+?)\s*</a>', row)
+        if not m:
+            continue
+        nums = re.findall(r'<div class="[^"]*">\s*([+-]?\d+)\s*</div>', row)[:9]
+        form_links = re.findall(r'href="(https://prod2\.lnr\.fr/feuille-de-match/[^"]+)"[^>]*>\s*([VDN])\s*<', row)
+        if len(nums) < 9:
+            continue
+        pts, j, g, nul, p, bonus, pm, pe, diff = (int(x) for x in nums)
+        table.append({"rank": n, "slug": m.group(1), "name": html.unescape(m.group(2)),
+                      "pts": pts, "played": j, "won": g, "drawn": nul, "lost": p, "bonus": bonus,
+                      "pf": pm, "pa": pe, "diff": diff,
+                      "form": "".join(x[1] for x in form_links),
+                      "last_links": [x[0] for x in form_links]})
+    return table
+
+
+def match_sheet(url):
+    """Feuille de match : statut, journée, date, score, bonus et faits de match."""
+    page = _get(url)
+    info = re.search(r'match-header__season-day">\s*([^<]+?)\s*</div>', page)
+    score = re.search(r'title--large[^"]*">\s*(\d+)\s*-\s*(\d+)\s*</div>', page)
+    names = re.findall(r'class="match-header-club__title">([^<]+)</a>', page)
+    bonus_l = re.search(r'match-header__bonus--left">(.*?)</div>\s*<div class="match-header__title', page, re.S)
+    bonus_r = re.search(r'match-header__bonus--right">(.*?)</div>\s*</div>\s*</div>', page, re.S)
+    facts = _attr_json(page, "header-timeline", ":game-facts") or []
+    return {
+        "info": info.group(1) if info else "",
+        "finished": bool(info and "terminé" in info.group(1).lower()),
+        "home": html.unescape(names[0]) if names else "",
+        "away": html.unescape(names[1]) if len(names) > 1 else "",
+        "score": (int(score.group(1)), int(score.group(2))) if score else None,
+        "bonus_home": bool(bonus_l and "--active" in bonus_l.group(1)),
+        "bonus_away": bool(bonus_r and "--active" in bonus_r.group(1)),
+        "facts": facts,
+        "link": url,
+    }
+
+
+# ---------------------------------------------------------------- texte
+
+def _date_fr(d):
+    return f"{JOURS[d.weekday()]} {d.day} {MOIS[d.month - 1]}"
+
+
+def _rank_fr(n):
+    return "premier" if n == 1 else f"{n}e"
+
+
+def _form_fr(form):
+    if not form:
+        return ""
+    v, d, n = form.count("V"), form.count("D"), form.count("N")
+    parts = []
+    if v:
+        parts.append(f"{v} victoire" + ("s" if v > 1 else ""))
+    if n:
+        parts.append(f"{n} nul" + ("s" if n > 1 else ""))
+    if d:
+        parts.append(f"{d} défaite" + ("s" if d > 1 else ""))
+    return f"sur ses {len(form)} derniers matchs : " + ", ".join(parts)
+
+
+def _team(table, slug):
+    return next((t for t in table if t["slug"] == slug), None)
+
+
+def _scorers(facts, side):
+    tries = {}
+    for f in facts:
+        if f.get("club") == side and f.get("subtype") == "Essai" and f.get("player"):
+            p = f["player"]
+            name = f"{p.get('firstName', '').title()} {p.get('lastName', '').title()}".strip()
+            tries[name] = tries.get(name, 0) + 1
+    return tries
+
+
+def _cards(facts, side):
+    out = []
+    for f in facts:
+        if f.get("club") == side and "Carton" in (f.get("subtype") or f.get("type") or ""):
+            p = f.get("player") or {}
+            out.append((f.get("subtype") or f.get("type"), f"{p.get('firstName', '').title()} {p.get('lastName', '').title()}".strip()))
+    return out
+
+
+def prematch_facts(m, table):
+    home, away = _team(table, m["home_slug"]), _team(table, m["away_slug"])
+    k = m["kickoff"].astimezone(PARIS)
+    at_home = m["home_slug"] == CLUB
+    sua, opp = (home, away) if at_home else (away, home)
+    opp_name = m["away"] if at_home else m["home"]
+    lines = [
+        f"Compétition : PRO D2, {m['week'].replace('J', 'journée ')}.",
+        f"Match : {m['home']} contre {m['away']}, {_date_fr(k)} à {k.hour} h {k.minute:02d}"
+        + (f", diffusé sur {', '.join(m['tv'])}" if m["tv"] else "") + ".",
+        f"Le {CLUB_NAME} joue {'à domicile, au stade Armandie' if at_home else 'à l’extérieur'}.",
+    ]
+    for t in (sua, opp):
+        if t:
+            lines.append(f"{t['name']} : {_rank_fr(t['rank'])} du classement avec {t['pts']} points après "
+                         f"{t['played']} matchs ({t['won']} victoires, {t['drawn']} nuls, {t['lost']} défaites), "
+                         f"{t['pf']} points marqués, {t['pa']} encaissés, {_form_fr(t['form'])}.")
+    if sua and opp:
+        gap = abs(sua["pts"] - opp["pts"])
+        lines.append(f"Écart au classement entre les deux équipes : {gap} point" + ("s" if gap > 1 else "") + ".")
+    return "\n".join(lines), opp_name
+
+
+def result_facts(sheet, table, week_label):
+    at_home = _slug_from_name(sheet["home"]) == CLUB
+    side = "home" if at_home else "away"
+    sh, sa = sheet["score"]
+    sua_pts, opp_pts = (sh, sa) if at_home else (sa, sh)
+    opp = sheet["away"] if at_home else sheet["home"]
+    res = "victoire" if sua_pts > opp_pts else "défaite" if sua_pts < opp_pts else "match nul"
+    bonus = sheet["bonus_home"] if at_home else sheet["bonus_away"]
+    lines = [
+        f"Compétition : PRO D2, {week_label}.",
+        f"Score final : {sheet['home']} {sh}, {sheet['away']} {sa}.",
+        f"Résultat pour le {CLUB_NAME} : {res} {'à domicile' if at_home else 'à l’extérieur'} contre {opp}"
+        + (" avec le point de bonus" if bonus else "") + ".",
+    ]
+    tries = _scorers(sheet["facts"], side)
+    if tries:
+        lines.append(f"Essais du {CLUB_NAME} : " + ", ".join(
+            f"{n}" + (f" (doublé)" if c == 2 else f" ({c} essais)" if c > 2 else "") for n, c in tries.items()) + ".")
+    opp_tries = sum(_scorers(sheet["facts"], "away" if at_home else "home").values())
+    if tries or opp_tries:
+        lines.append(f"Nombre d'essais : {sum(tries.values())} pour le {CLUB_NAME}, {opp_tries} pour {opp}.")
+    sua = _team(table, CLUB)
+    if sua:
+        lines.append(f"Classement après ce match : le {CLUB_NAME} est {_rank_fr(sua['rank'])} avec {sua['pts']} points.")
+    return "\n".join(lines), opp, res, (sua_pts, opp_pts)
+
+
+def _slug_from_name(name):
+    return CLUB if name.strip().lower() == CLUB_NAME.lower() else name
+
+
+# ---------------------------------------------------------------- image
+
+def scoreboard_png(path, top, home, away, middle, bottom):
+    """Carte tableau d'affichage, plein cadre, aux couleurs de Quidam L'Actu (sans logos de clubs)."""
+    W, H = reportage.W, reportage.H
+    img = Image.new("RGB", (W, H), reportage.NAVY)
+    d = ImageDraw.Draw(img)
+    for y in range(H):  # léger dégradé
+        c = tuple(int(v + (b - v) * y / H * 0.35) for v, b in zip(reportage.NAVY, (10, 14, 24)))
+        d.line([(0, y), (W, y)], fill=c)
+    f = reportage.font
+    d.text((W // 2, 520), top.upper(), font=f(reportage.F_BOLD, 44), fill=reportage.BLUE, anchor="mm")
+    d.text((W // 2, 680), home.upper(), font=f(reportage.F_BLACK, 76 if len(home) < 16 else 60), fill=reportage.WHITE, anchor="mm")
+    d.text((W // 2, 840), middle, font=f(reportage.F_ANTON, 150), fill=reportage.BLUE, anchor="mm")
+    d.text((W // 2, 1000), away.upper(), font=f(reportage.F_BLACK, 76 if len(away) < 16 else 60), fill=reportage.WHITE, anchor="mm")
+    d.rectangle([W // 2 - 40, 1080, W // 2 + 40, 1088], fill=reportage.BLUE)
+    d.text((W // 2, 1140), bottom, font=f(reportage.F_BOLD, 40), fill=(200, 210, 225), anchor="mm")
+    img.save(path, quality=95)
+    return path
+
+
+# ---------------------------------------------------------------- éléments à publier
+
+def quidam_photos(fetch_site, limit=6):
+    """Photos des derniers articles SUA / sport de Quidam (jamais d'autres médias)."""
+    try:
+        arts = fetch_site(40)
+    except Exception as e:
+        print(f"Photos Quidam indisponibles : {e}")
+        return []
+    pics = []
+    for a in arts:
+        slugs = " ".join(a["category_slugs"]) + " " + a["title"].lower()
+        if "sua" in slugs or "su agen" in slugs:
+            pics += a["photos"][:2]
+    return list(dict.fromkeys(pics))[:limit]
+
+
+def candidates(now=None):
+    """Renvoie les vidéos sport à produire maintenant : [{key, kind, item, due_hours}]."""
+    now = now or dt.datetime.now(PARIS)
+    table = standings()
+    out = []
+
+    # Avant-match : match du SUA dans les 30 prochaines heures (et pas avant 2 h du coup d'envoi)
+    for m in current_matches():
+        if CLUB not in (m["home_slug"], m["away_slug"]) or not m["kickoff"] or m["postponed"]:
+            continue
+        delta = m["kickoff"] - now
+        if m["status"] == "not-started" and dt.timedelta(hours=2) < delta < dt.timedelta(hours=int(os.environ.get("SPORT_PRE_HOURS", "30"))):
+            facts, opp = prematch_facts(m, table)
+            k = m["kickoff"].astimezone(PARIS)
+            day = "ce soir" if k.date() == now.date() else _date_fr(k)
+            out.append({
+                "key": f"pre-{m['id']}",
+                "latest": k - dt.timedelta(hours=1),
+                "item": {
+                    "id": f"sport_pre_{m['id']}",
+                    "date": now.isoformat(),
+                    "link": m["link"],
+                    "title": f"{m['home']} - {m['away']}, {day} à {k.hour} h {k.minute:02d}",
+                    "text": "Vidéo d'avant-match. Annonce le match à venir et ses enjeux, uniquement avec "
+                            "les faits ci-dessous (classement, forme, horaire, diffusion). Termine en donnant "
+                            "rendez-vous et en invitant à suivre le SUA avec Quidam.\n\n" + facts,
+                    "categories": ["Sport", "SUA"],
+                    "category_slugs": ["sua"],
+                    "source": "sport",
+                    "endcard": ("Allez le SUA !", "Toute l'actu sur quidam-hebdo.com"),
+                    "card": ("PRO D2 · " + m["week"].replace("J", "Journée "), m["home"], m["away"],
+                             f"{k.hour}H{k.minute:02d}", _date_fr(k).upper() + (" · " + m["tv"][0] if m["tv"] else "")),
+                },
+            })
+
+    # Résultat : dernier match du SUA terminé, dans les 4 derniers jours
+    sua = _team(table, CLUB)
+    if sua and sua["last_links"]:
+        link = sua["last_links"][-1]
+        sheet = match_sheet(link)
+        when = re.search(r"(\d{2})/(\d{2})/(\d{4})", sheet["info"])
+        played = dt.date(int(when.group(3)), int(when.group(2)), int(when.group(1))) if when else None
+        week = re.search(r"J(\d+)", sheet["info"])
+        if sheet["finished"] and sheet["score"] and played and (now.date() - played).days <= int(os.environ.get("SPORT_MAX_DAYS", "4")):
+            week_label = f"journée {week.group(1)}" if week else ""
+            facts, opp, res, (a, b) = result_facts(sheet, table, week_label)
+            fid = re.search(r"/(\d+)-[^/]+$", link).group(1)
+            out.append({
+                "key": f"res-{fid}",
+                "latest": None,
+                "item": {
+                    "id": f"sport_res_{fid}",
+                    "date": now.isoformat(),
+                    "link": link,
+                    "title": f"{CLUB_NAME} : {res} {a}-{b} contre {opp}",
+                    "text": "Vidéo de résultat. Raconte le match et ses conséquences au classement, uniquement "
+                            "avec les faits ci-dessous ; n'invente aucune action, citation ni minute. "
+                            "Écris les scores en chiffres sous la forme « 46 à 21 ».\n\n" + facts,
+                    "categories": ["Sport", "SUA"],
+                    "category_slugs": ["sua"],
+                    "source": "sport",
+                    "endcard": ("Allez le SUA !", "Toute l'actu sur quidam-hebdo.com"),
+                    "card": ("PRO D2 · " + (f"Journée {week.group(1)}" if week else "Résultat"), sheet["home"],
+                             sheet["away"], f"{sheet['score'][0]} - {sheet['score'][1]}",
+                             "SCORE FINAL · " + _date_fr(played).upper()),
+                },
+            })
+    return out
+
+
+def numbers_ok(script, facts_text):
+    """Garde-fou : tout nombre écrit en chiffres dans la voix off doit figurer dans les faits."""
+    allowed = set(re.findall(r"\d+", facts_text))
+    said = set(re.findall(r"\d+", " ".join(b["text"] for b in script["beats"]) + " " + script["hook"]))
+    bad = said - allowed
+    if bad:
+        print(f"Nombres absents des faits : {sorted(bad)}")
+    return not bad
+
+
+def template_script(item):
+    """Texte de secours sans Gemini, construit uniquement à partir des faits."""
+    facts = [l for l in item["text"].split("\n\n", 1)[-1].split("\n") if l.strip()]
+    beats = [{"text": l.split(" : ", 1)[-1], "photo": i} for i, l in enumerate(facts[1:6])]
+    beats.append({"text": "Toute l'actualité du SUA est à suivre sur Quidam.", "photo": len(beats)})
+    hook = item["title"].split(",")[0][:48]
+    return {"hook": hook, "beats": beats,
+            "caption": item["title"] + "\n\n#SUA #SUAgen #ProD2 #Agen #Rugby #Quidam"}

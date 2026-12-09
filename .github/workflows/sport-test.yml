@@ -1,0 +1,38 @@
+name: Vidéos sport test
+on:
+  workflow_dispatch:
+    inputs:
+      pre_hours:
+        description: "Fenêtre avant-match (heures)"
+        default: "72"
+      max_days:
+        description: "Ancienneté max du résultat (jours)"
+        default: "7"
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: pip install edge-tts pillow requests
+      - run: python -m quidam_tiktok.main --sport-test
+        env:
+          TTS_ENGINE: edge
+          SPORT_PRE_HOURS: ${{ inputs.pre_hours }}
+          SPORT_MAX_DAYS: ${{ inputs.max_days }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Publier les vidéos sur la branche sport-test
+        run: |
+          git config user.name "quidam-bot"
+          git config user.email "quidam-bot@users.noreply.github.com"
+          cp build/*/card.jpg out/ 2>/dev/null || true
+          git checkout --orphan sport-test
+          git rm -rfq --cached .
+          git add -f out/
+          git commit -qm "Vidéos sport test $(date -u +%F_%H%M)"
+          git push -f origin sport-test

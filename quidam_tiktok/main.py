@@ -55,13 +55,16 @@ def make_video(item, out_dir):
     photos = []
     for k, url in enumerate(item["photos"][:8]):
         try:
+            if os.path.exists(url):  # image générée localement (ex. tableau d'affichage)
+                photos.append(url)
+                continue
             photos.append(source.download(url, os.path.join(work, f"photo{k}")))
         except Exception as e:
             print(f"Photo ignorée ({e})")
     if not photos:
         print(f"Pas de photo, ignoré : {item['title']}")
         return None
-    sc = write(item)
+    sc = item.get("script") or write(item)
     out = os.path.join(out_dir, f"{item['id']}.mp4")
     reportage.render(item, sc, photos, out, work)
     with open(os.path.join(out_dir, f"{item['id']}.txt"), "w") as f:
@@ -75,6 +78,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voices", action="store_true", help="échantillons de voix")
     ap.add_argument("--recap", action="store_true", help="récap du jour")
+    ap.add_argument("--sport", action="store_true", help="vidéos sport (SU Agen)")
+    ap.add_argument("--sport-test", action="store_true", help="vidéos sport sans publier")
     ap.add_argument("--test", type=int, default=0, help="générer N vidéos test sans publier")
     ap.add_argument("--source", choices=["site", "instagram"], default=None)
     args = ap.parse_args()
@@ -86,6 +91,10 @@ def main():
 
     if args.recap:
         run_recap()
+        return
+
+    if args.sport or args.sport_test:
+        run_sport(dry=args.sport_test)
         return
 
     src = args.source or ("instagram" if instagram.available() else "site")
@@ -219,6 +228,55 @@ def run_recap():
         due = now.replace(hour=18, minute=30, second=0, microsecond=0)
         due_at = due.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if due > now else None
         buffer.publish_tiktok(out, caption, due_at=due_at)
+
+
+def run_sport(dry=False):
+    """Vidéos sport (SU Agen, données officielles LNR) : avant-match et résultat, une par passage."""
+    import datetime as dt
+
+    from . import buffer, sport
+
+    state = load_full_state()
+    done = set(state.get("sport", []))
+    try:
+        cands = sport.candidates()
+    except Exception:
+        traceback.print_exc()
+        print("Données sport indisponibles pour l'instant.")
+        return
+    photos = sport.quidam_photos(source.fetch_latest)
+    for c in cands:
+        if c["key"] in done and not dry:
+            continue
+        item = c["item"]
+        work = os.path.join("build", str(item["id"]))
+        os.makedirs(work, exist_ok=True)
+        card = sport.scoreboard_png(os.path.join(work, "card.jpg"), *item["card"])
+        item["photos"] = [card] + photos
+        try:
+            sc = gemini.write_script(item)
+            if not sc or not sport.numbers_ok(sc, item["text"]):
+                sc = None
+        except Exception:
+            traceback.print_exc()
+            sc = None
+        item["script"] = sc or sport.template_script(item)
+        print(item["title"], "\n", "\n".join(b["text"] for b in item["script"]["beats"]))
+        out = make_video(item, "out")
+        if dry or not out:
+            continue
+        if buffer.available():
+            due = next_slot(state)
+            if c["latest"] and due:
+                latest_utc = c["latest"].astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if due > latest_utc:
+                    due = None  # créneau trop tardif : publication immédiate
+            caption = open(out[:-4] + ".txt", encoding="utf-8").read().split("\n---")[0].strip()
+            buffer.publish_tiktok(out, caption, due_at=due)
+        done.add(c["key"])
+        state["sport"] = sorted(done)[-200:]
+        save_full_state(state)
+        break  # une vidéo sport par passage
 
 
 def load_full_state():

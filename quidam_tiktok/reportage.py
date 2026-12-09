@@ -154,7 +154,7 @@ def overlay_png(path, chunk, hook=None, meta=None, label=None):
     return path
 
 
-def endcard_png(path, alpha=255, meta=None):
+def endcard_png(path, alpha=255, meta=None, lines=("L'article complet", "sur quidam-hebdo.com")):
     """Carte de fin dans le style des cartes Quidam (fond bleu nuit, logo, rappel du site)."""
     img = Image.new("RGBA", (W, H), NAVY + (alpha,))
     if alpha < 255:
@@ -163,8 +163,8 @@ def endcard_png(path, alpha=255, meta=None):
     d = ImageDraw.Draw(img)
     lg = _logo(260)
     img.alpha_composite(lg, ((W - lg.width) // 2, 560))
-    d.text((W // 2, 920), "L'article complet", font=font(F_BLACK, 72), fill=WHITE, anchor="mm")
-    d.text((W // 2, 1010), "sur quidam-hebdo.com", font=font(F_BOLD, 52), fill=BLUE, anchor="mm")
+    d.text((W // 2, 920), lines[0], font=font(F_BLACK, 72), fill=WHITE, anchor="mm")
+    d.text((W // 2, 1010), lines[1], font=font(F_BOLD, 52), fill=BLUE, anchor="mm")
     d.rectangle([W // 2 - 32, 1080, W // 2 + 32, 1086], fill=BLUE)
     d.line([120, 1500, W - 120, 1500], fill=(255, 255, 255, 70), width=2)
     d.text((120, 1530), "PRESSE DU LOT-ET-GARONNE  /  AGEN", font=font(F_BOLD, 30), fill=SOFT)
@@ -264,7 +264,8 @@ def render(item, script, photo_paths, out_path, workdir):
     steps = 8
     for k in range(1, steps + 1):
         a = int(255 * k / steps)
-        p = endcard_png(os.path.join(workdir, f"end{k}.png"), a if k < steps else 255)
+        p = endcard_png(os.path.join(workdir, f"end{k}.png"), a if k < steps else 255,
+                         lines=item.get("endcard") or ("L'article complet", "sur quidam-hebdo.com"))
         timeline.append((p, 0.05 if k < steps else max(total - end_start - 0.05 * (steps - 1), 0.5)))
     lst = os.path.join(workdir, "overlay.txt")
     with open(lst, "w") as f:
