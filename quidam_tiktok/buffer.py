@@ -90,9 +90,13 @@ def upload_video(path, org):
 
 def find_tiktok():
     """Parcourt les organisations du compte et renvoie (organisation, canal TikTok)."""
-    d = gql("query { account { organizations { id name } } }")
-    orgs = [o["id"] for o in d["account"]["organizations"]]
-    print(f"Organisations Buffer : {len(orgs)}")
+    d = gql("query { account { email organizations { id name channelCount } } }")
+    acc = d["account"]
+    em = acc.get("email") or ""
+    print(f"Compte Buffer : {em[:2]}***{em[em.find('@'):] if '@' in em else ''}")
+    for o in acc["organizations"]:
+        print(f"Organisation : {o['name']} ({o.get('channelCount')} canaux)")
+    orgs = [o["id"] for o in acc["organizations"]]
     last = None
     for org in orgs:
         try:
