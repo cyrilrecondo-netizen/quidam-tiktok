@@ -168,17 +168,52 @@ def run_production(items):
                 caption = open(out[:-4] + ".txt", encoding="utf-8").read().split("\n---")[0].strip()
                 buffer.publish_tiktok(out, caption, due_at=next_slot(state))
             recent.append({"title": a["title"], "excerpt": a.get("excerpt", ""), "at": now.isoformat()})
+            state.setdefault("published", []).append(a["id"])
             done += 1
         except Exception:
             traceback.print_exc()
             seen.discard(a["id"])  # nouvel essai au prochain passage
+    if done == 0:
+        done += fill_queue(state, items, recent, now)
     state["seen"] = sorted(seen)[-500:]
     state["recent"] = recent
+    state["published"] = state.get("published", [])[-300:]
     save_full_state(state)
 
 
+def fill_queue(state, items, recent, now):
+    """Jours creux : si moins de 2 créneaux sont déjà réservés à venir, on ajoute un article
+    Quidam récent (moins de 10 jours) jamais passé en vidéo. Un seul par passage."""
+    import datetime as dt
+
+    from . import buffer
+
+    future = [x for x in state.get("slots", []) if dt.datetime.fromisoformat(x) > now]
+    if len(future) >= 2:
+        return 0
+    done_ids = set(state.get("published", []))
+    for a in items:  # du plus récent au plus ancien
+        age = now - dt.datetime.fromisoformat(a["date"]).replace(tzinfo=dt.timezone.utc)
+        if a["id"] in done_ids or age > dt.timedelta(days=10) or dedupe.is_duplicate(a, recent):
+            continue
+        try:
+            out = make_video(a, "out")
+            if out and buffer.available():
+                caption = open(out[:-4] + ".txt", encoding="utf-8").read().split("\n---")[0].strip()
+                buffer.publish_tiktok(out, caption, due_at=next_slot(state))
+            state.setdefault("published", []).append(a["id"])
+            recent.append({"title": a["title"], "excerpt": a.get("excerpt", ""), "at": now.isoformat()})
+            print(f"Complément (article récent) : {a['title']}")
+            return 1
+        except Exception:
+            traceback.print_exc()
+            state.setdefault("published", []).append(a["id"])  # on ne réessaie pas en boucle
+            return 0
+    return 0
+
+
 # créneaux de publication (heure de Paris), partagés par tous les contenus
-SLOTS = [8, 11, 13, 17, 19, 21]
+SLOTS = [7, 9, 12, 14, 16, 19, 21]  # + récap 18 h 30 = 8 vidéos/jour maximum
 
 
 def next_slot(state, hours=None):
