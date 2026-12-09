@@ -2,7 +2,7 @@ name: Publication automatique
 on:
   workflow_dispatch:
   schedule:
-    - cron: "7 5-21 * * *"   # toutes les heures, de 6 h à 22 h à Paris
+    - cron: "7 5-21 * * *"   # toutes les heures, de 6 h à 22 h (Paris)
 concurrency:
   group: auto-publish
   cancel-in-progress: false
