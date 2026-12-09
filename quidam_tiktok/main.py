@@ -290,21 +290,21 @@ def run_sport(dry=False):
 
     state = load_full_state()
     done = set(state.get("sport", []))
-    try:
-        cands = sport.candidates()
-    except Exception:
-        traceback.print_exc()
-        print("Données sport indisponibles pour l'instant.")
-        return
-    photos = sport.quidam_photos()
+    cands = sport.all_candidates()
+    photo_cache = {}
     for c in cands:
         if c["key"] in done and not dry:
             continue
         item = c["item"]
         work = os.path.join("build", str(item["id"]))
         os.makedirs(work, exist_ok=True)
-        card = sport.scoreboard_png(os.path.join(work, "card.jpg"), *item["card"])
-        item["photos"] = [card] + photos
+        cards = [sport.scoreboard_png(os.path.join(work, "card.jpg"), *item["card"])]
+        for n, fc in enumerate(item.get("extra_cards", [])):
+            cards.append(sport.fact_card(os.path.join(work, f"fact{n}.jpg"), *fc))
+        cat = item.get("photo_cat", "sua")
+        if cat not in photo_cache:
+            photo_cache[cat] = sport.quidam_photos(cat)
+        item["photos"] = cards + photo_cache[cat]
         try:
             sc = gemini.write_script(item)
             if not sc or not sport.numbers_ok(sc, item["text"]):

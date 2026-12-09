@@ -253,12 +253,12 @@ def scoreboard_png(path, top, home, away, middle, bottom):
 
 # ---------------------------------------------------------------- éléments à publier
 
-def quidam_photos(fetch_site=None, limit=8):
-    """Photos des articles SUA de Quidam (jamais d'autres médias)."""
+def quidam_photos(cat="sua", limit=8):
+    """Photos des articles Quidam d'une rubrique (jamais d'autres médias)."""
     from . import source
 
     try:
-        arts = source.fetch_by_category("sua", 20)
+        arts = source.fetch_by_category(cat, 20)
     except Exception as e:
         print(f"Photos Quidam indisponibles : {e}")
         return []
@@ -301,6 +301,7 @@ def candidates(now=None):
                     "category_slugs": ["sua"],
                     "source": "sport",
                     "endcard": ("Allez le SUA !", "Toute l'actu sur quidam-hebdo.com"),
+                    "photo_cat": "sua", "cta": "Suivez le SUA avec Quidam.",
                     "card": ("PRO D2 · " + m["week"].replace("J", "Journée "), m["home"], m["away"],
                              f"{k.hour}H{k.minute:02d}", _date_fr(k).upper() + (" · " + m["tv"][0] if m["tv"] else "")),
                 },
@@ -333,6 +334,7 @@ def candidates(now=None):
                     "category_slugs": ["sua"],
                     "source": "sport",
                     "endcard": ("Allez le SUA !", "Toute l'actu sur quidam-hebdo.com"),
+                    "photo_cat": "sua", "cta": "Suivez le SUA avec Quidam.",
                     "card": ("PRO D2 · " + (f"Journée {week.group(1)}" if week else "Résultat"), sheet["home"],
                              sheet["away"], f"{sheet['score'][0]} - {sheet['score'][1]}",
                              "SCORE FINAL · " + _date_fr(played).upper()),
@@ -355,7 +357,39 @@ def template_script(item):
     """Texte de secours sans Gemini, construit uniquement à partir des faits."""
     facts = [l for l in item["text"].split("\n\n", 1)[-1].split("\n") if l.strip()]
     beats = [{"text": l.split(" : ", 1)[-1], "photo": i} for i, l in enumerate(facts[1:6])]
-    beats.append({"text": "Toute l'actualité du SUA est à suivre sur Quidam.", "photo": len(beats)})
+    beats.append({"text": item.get("cta", "Suivez le sport local avec Quidam."), "photo": len(beats)})
     hook = item["title"].split(",")[0][:48]
     return {"hook": hook, "beats": beats,
-            "caption": item["title"] + "\n\n#SUA #SUAgen #ProD2 #Agen #Rugby #Quidam"}
+            "caption": item["title"] + "\n\n" + item.get("tags", "#SUA #SUAgen #ProD2 #Agen #Rugby") + " #Quidam"}
+
+
+def fact_card(path, top, big, line1, line2=""):
+    """Carte d'information plein cadre (classement, chiffre clé) aux couleurs de Quidam L'Actu."""
+    W, H = reportage.W, reportage.H
+    img = Image.new("RGB", (W, H), reportage.NAVY)
+    d = ImageDraw.Draw(img)
+    f = reportage.font
+    d.text((W // 2, 680), top.upper(), font=f(reportage.F_BOLD, 40), fill=reportage.BLUE, anchor="mm")
+    d.text((W // 2, 860), big, font=f(reportage.F_ANTON, 220), fill=reportage.WHITE, anchor="mm")
+    d.text((W // 2, 1030), line1, font=f(reportage.F_BLACK, 52), fill=reportage.WHITE, anchor="mm")
+    if line2:
+        d.text((W // 2, 1100), line2, font=f(reportage.F_BOLD, 36), fill=(200, 210, 225), anchor="mm")
+    img.save(path, quality=95)
+    return path
+
+
+def all_candidates():
+    """Tous les contenus sport du moment, toutes sources officielles confondues."""
+    out = []
+    try:
+        out += candidates()
+    except Exception as e:
+        print(f"LNR indisponible : {e}")
+    try:
+        from . import basket
+        out += basket.candidates()
+    except Exception as e:
+        print(f"FFBB indisponible : {e}")
+    # les derbys passent en premier, puis les résultats, puis les avant-matchs
+    out.sort(key=lambda c: (0 if "Derby" in c["item"]["categories"] else 1, 0 if "-res-" in c["key"] or c["key"].startswith("res") else 1))
+    return out
