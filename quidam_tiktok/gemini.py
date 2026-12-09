@@ -93,10 +93,10 @@ def write_script(item):
     # l'offre gratuite renvoie parfois 429/503 : on réessaie avec une attente croissante
     r = None
     for model in models:
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 r = requests.post(f"{BASE}/models/{model}:generateContent", params={"key": key},
-                                  json=body, timeout=240)
+                                  json=body, timeout=100)
             except requests.exceptions.RequestException as e:
                 print(f"Gemini {model} : {e}")
                 r = None
