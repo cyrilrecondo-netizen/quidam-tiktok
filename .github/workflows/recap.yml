@@ -1,8 +1,6 @@
 name: Récap du jour
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 16 * * *"   # 17 h à Paris (hiver), publication programmée à 18 h 30
 concurrency:
   group: auto-publish
   cancel-in-progress: false

@@ -2,7 +2,7 @@ name: Publication automatique
 on:
   workflow_dispatch:
   schedule:
-    - cron: "7,37 * * * *"   # toutes les 30 minutes (validé par Cyril le 9/12/2026)
+    - cron: "7 5-21 * * *"   # toutes les heures, de 6 h à 22 h à Paris
 concurrency:
   group: auto-publish
   cancel-in-progress: false
@@ -40,7 +40,15 @@ jobs:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_MODE: shareNow
           BUFFER_DRAFT: ${{ vars.BUFFER_DRAFT || '0' }}
-          SPORT_ENABLED: ${{ vars.SPORT_ENABLED || '0' }}
+          SPORT_ENABLED: ${{ vars.SPORT_ENABLED || '1' }}
+      - name: Récap du jour (vers 17 h, programmé à 18 h 30)
+        if: always()
+        run: python -m quidam_tiktok.main --recap-if-due
+        env:
+          TTS_ENGINE: edge
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_DRAFT: ${{ vars.BUFFER_DRAFT || '0' }}
       - name: Sauvegarder l'état
         if: always()
         run: |

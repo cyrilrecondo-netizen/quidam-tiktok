@@ -78,6 +78,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voices", action="store_true", help="échantillons de voix")
     ap.add_argument("--recap", action="store_true", help="récap du jour")
+    ap.add_argument("--recap-if-due", action="store_true", help="récap du jour s'il est 17 h passées et pas encore fait")
     ap.add_argument("--sport", action="store_true", help="vidéos sport (SU Agen)")
     ap.add_argument("--sport-test", action="store_true", help="vidéos sport sans publier")
     ap.add_argument("--test", type=int, default=0, help="générer N vidéos test sans publier")
@@ -91,6 +92,18 @@ def main():
 
     if args.recap:
         run_recap()
+        return
+
+    if args.recap_if_due:
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+
+        now = dt.datetime.now(ZoneInfo("Europe/Paris"))
+        state = load_full_state()
+        if now.hour >= 17 and now.hour < 18 and state.get("recap_day") != now.date().isoformat():
+            state["recap_day"] = now.date().isoformat()
+            save_full_state(state)
+            run_recap()
         return
 
     if args.sport and os.environ.get("SPORT_ENABLED", "1") != "1":
