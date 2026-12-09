@@ -238,7 +238,7 @@ def render(item, script, photo_paths, out_path, workdir):
     # 2. calque texte (marque, accroche, sous-titres) sur toute la durée
     timeline = []  # (png, durée)
     meta = " / ".join(x for x in (_date_fr(item.get("date") or ""), "LOT-ET-GARONNE") if x)
-    label = (item.get("categories") or ["L'actu"])[-1] if item.get("source") == "site" else "L'actu"
+    label = (item.get("categories") or ["L'actu"])[-1] if item.get("source") in ("site", "recap", "sport") else "L'actu"
     blank = overlay_png(os.path.join(workdir, "ov_blank.png"), None, script["hook"], meta, label)
     first = spans[0][0]
     if first > 0.02:

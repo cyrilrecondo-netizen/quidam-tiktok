@@ -1,0 +1,25 @@
+name: Récap du jour
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 16 * * *"   # 17 h à Paris (hiver), publication programmée à 18 h 30
+concurrency:
+  group: auto-publish
+  cancel-in-progress: false
+jobs:
+  recap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: pip install edge-tts pillow requests
+      - run: python -m quidam_tiktok.main --recap
+        env:
+          TTS_ENGINE: edge
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_DRAFT: ${{ vars.BUFFER_DRAFT || '0' }}

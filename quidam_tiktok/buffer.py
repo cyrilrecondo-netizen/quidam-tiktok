@@ -106,11 +106,13 @@ def find_tiktok():
     raise last or RuntimeError("Aucune organisation Buffer")
 
 
-def publish_tiktok(video_path, caption, mode=None, draft=None):
+def publish_tiktok(video_path, caption, mode=None, draft=None, due_at=None):
     """Publie (shareNow) ou met en file d'attente (addToQueue) la vidéo sur TikTok."""
     org, channel = find_tiktok()
     asset = upload_video(video_path, org)
     mode = mode or os.environ.get("BUFFER_MODE", "shareNow")
+    if due_at:
+        mode = "customScheduled"
     if draft is None:
         draft = os.environ.get("BUFFER_DRAFT", "0") == "1"
     d = gql(
@@ -127,6 +129,7 @@ def publish_tiktok(video_path, caption, mode=None, draft=None):
             "mode": mode,
             "assets": [{"video": {"id": asset, "metadata": {"thumbnailOffset": 1500}}}],
             **({"saveToDraft": True} if draft else {}),
+            **({"dueAt": due_at} if due_at else {}),
         }},
     )
     res = d["createPost"]

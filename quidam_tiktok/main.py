@@ -74,6 +74,7 @@ def make_video(item, out_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--voices", action="store_true", help="échantillons de voix")
+    ap.add_argument("--recap", action="store_true", help="récap du jour")
     ap.add_argument("--test", type=int, default=0, help="générer N vidéos test sans publier")
     ap.add_argument("--source", choices=["site", "instagram"], default=None)
     args = ap.parse_args()
@@ -81,6 +82,10 @@ def main():
     if args.voices:
         from . import render
         render.voice_samples("out")
+        return
+
+    if args.recap:
+        run_recap()
         return
 
     src = args.source or ("instagram" if instagram.available() else "site")
@@ -135,7 +140,7 @@ def run_production(items):
             out = make_video(a, "out")
             if out and buffer.available():
                 caption = open(out[:-4] + ".txt", encoding="utf-8").read().split("\n---")[0].strip()
-                buffer.publish_tiktok(out, caption)
+                buffer.publish_tiktok(out, caption, due_at=next_slot(state))
             recent.append({"title": a["title"], "excerpt": a.get("excerpt", ""), "at": now.isoformat()})
             done += 1
         except Exception:
@@ -144,6 +149,76 @@ def run_production(items):
     state["seen"] = sorted(seen)[-500:]
     state["recent"] = recent
     save_full_state(state)
+
+
+# créneaux de publication (heure de Paris), partagés par tous les contenus
+SLOTS = [8, 11, 13, 17, 19, 21]
+
+
+def next_slot(state, hours=None):
+    """Prochain créneau libre (au moins 10 min dans le futur), en UTC ISO 8601."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    paris = ZoneInfo("Europe/Paris")
+    now = dt.datetime.now(paris)
+    taken = set(state.get("slots", []))
+    for day in range(0, 4):
+        base = (now + dt.timedelta(days=day)).date()
+        for h in hours or SLOTS:
+            t = dt.datetime(base.year, base.month, base.day, h, 0, tzinfo=paris)
+            key = t.isoformat()
+            if t > now + dt.timedelta(minutes=10) and key not in taken:
+                state.setdefault("slots", []).append(key)
+                state["slots"] = state["slots"][-60:]
+                return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return None
+
+
+def run_recap():
+    """Récap du jour : les infos publiables du jour (ou de la veille) en une vidéo, programmée à 18 h 30."""
+    import datetime as dt
+
+    from . import buffer
+
+    items = [a for a in source.fetch_latest(30) if source.is_publishable(a) and a["photos"]]
+    today = dt.date.today().isoformat()
+    yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    pick = [a for a in items if a["date"][:10] == today]
+    if len(pick) < 2:
+        pick += [a for a in items if a["date"][:10] == yesterday][: 3 - len(pick)]
+    chosen = []
+    for a in pick:
+        if not dedupe.is_duplicate(a, chosen):
+            chosen.append(a)
+    chosen = chosen[:4]
+    if len(chosen) < 2:
+        print("Pas assez d'infos pour un récap aujourd'hui.")
+        return
+    recap = {
+        "id": f"recap_{today}",
+        "date": dt.datetime.now().isoformat(),
+        "link": "https://quidam-hebdo.com",
+        "title": "L'essentiel du jour en Lot-et-Garonne",
+        "text": "Récapitulatif de plusieurs informations du jour, à présenter comme un court journal "
+                "en enchaînant les sujets (un ou deux temps par sujet) :\n\n"
+                + "\n\n".join(f"SUJET : {a['title']}\n{a['text'][:1500]}" for a in chosen),
+        "excerpt": " ".join(a["title"] for a in chosen),
+        "photos": [a["photos"][0] for a in chosen],
+        "categories": ["L'essentiel"],
+        "category_slugs": [],
+        "source": "recap",
+    }
+    out = make_video(recap, "out")
+    if out and buffer.available():
+        caption = open(out[:-4] + ".txt", encoding="utf-8").read().split("\n---")[0].strip()
+        from zoneinfo import ZoneInfo
+
+        paris = ZoneInfo("Europe/Paris")
+        now = dt.datetime.now(paris)
+        due = now.replace(hour=18, minute=30, second=0, microsecond=0)
+        due_at = due.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if due > now else None
+        buffer.publish_tiktok(out, caption, due_at=due_at)
 
 
 def load_full_state():
