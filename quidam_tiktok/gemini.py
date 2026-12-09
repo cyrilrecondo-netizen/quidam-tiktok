@@ -73,6 +73,11 @@ def _pick_model(key):
     return _model_cache
 
 
+def _apos(t):
+    """Rétablit les apostrophes parfois perdues (« s apprête » -> « s’apprête »)."""
+    return re.sub(r"\b([lsdnjmtcLSDNJMTC]|[Qq]u) (?=[aeiouyhéèêàâîôûAEIOUYHÉÈÊÀÂÎÔÛ])", r"\1’", t)
+
+
 def write_script(item):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
@@ -108,7 +113,7 @@ def write_script(item):
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     data = json.loads(text)
     beats = [
-        {"text": b["text"].strip(), "photo": int(b.get("photo", 0)) % n}
+        {"text": _apos(b["text"].strip()), "photo": int(b.get("photo", 0)) % n}
         for b in data["beats"]
         if b.get("text", "").strip()
     ]
@@ -117,4 +122,4 @@ def write_script(item):
     tags = [t if t.startswith("#") else "#" + t for t in data.get("hashtags", [])] + ["#Quidam"]
     tags = " ".join(dict.fromkeys(t.replace(" ", "") for t in tags))
     caption = (re.sub(r"(\s#\w+)+\s*$", "", data.get("caption", item["title"])).strip() + "\n\n" + tags).strip()
-    return {"hook": data.get("hook", item["title"]).strip(), "beats": beats, "caption": caption[:2200]}
+    return {"hook": _apos(data.get("hook", item["title"]).strip()), "beats": beats, "caption": caption[:2200]}

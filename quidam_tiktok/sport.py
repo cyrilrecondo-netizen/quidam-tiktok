@@ -387,7 +387,9 @@ def all_candidates():
         print(f"LNR indisponible : {e}")
     try:
         from . import basket
-        out += basket.candidates()
+        # le site FFBB bloque les robots (403 depuis GitHub) : désactivé tant qu'on n'a pas d'accès autorisé
+        if os.environ.get("BASKET_ENABLED") == "1":
+            out += basket.candidates()
     except Exception as e:
         print(f"FFBB indisponible : {e}")
     try:
