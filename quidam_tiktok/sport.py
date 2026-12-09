@@ -91,7 +91,10 @@ def standings():
         if not m:
             continue
         nums = re.findall(r'<div class="[^"]*">\s*([+-]?\d+)\s*</div>', row)[:9]
-        form_links = re.findall(r'href="(https://prod2\.lnr\.fr/feuille-de-match/[^"]+)"[^>]*>\s*([VDN])\s*<', row)
+        hist = row.split("next-match")[0]
+        form_links = [(u, l.upper()) for u, l in re.findall(
+            r'href=["\']?(https://prod2\.lnr\.fr/feuille-de-match/[^"\'\s>]+).*?matches-history__match--([vdn])\b',
+            hist, re.S)]
         if len(nums) < 9:
             continue
         pts, j, g, nul, p, bonus, pm, pe, diff = (int(x) for x in nums)
@@ -287,7 +290,7 @@ def candidates(now=None):
                     "date": now.isoformat(),
                     "link": m["link"],
                     "title": f"{m['home']} - {m['away']}, {day} à {k.hour} h {k.minute:02d}",
-                    "text": "Vidéo d'avant-match. Annonce le match à venir et ses enjeux, uniquement avec "
+                    "text": "Vidéo d'avant-match. Écris tous les nombres en chiffres. Annonce le match à venir et ses enjeux, uniquement avec "
                             "les faits ci-dessous (classement, forme, horaire, diffusion). Termine en donnant "
                             "rendez-vous et en invitant à suivre le SUA avec Quidam.\n\n" + facts,
                     "categories": ["Sport", "SUA"],
@@ -319,7 +322,7 @@ def candidates(now=None):
                     "date": now.isoformat(),
                     "link": link,
                     "title": f"{CLUB_NAME} : {res} {a}-{b} contre {opp}",
-                    "text": "Vidéo de résultat. Raconte le match et ses conséquences au classement, uniquement "
+                    "text": "Vidéo de résultat. Écris tous les nombres en chiffres. Raconte le match et ses conséquences au classement, uniquement "
                             "avec les faits ci-dessous ; n'invente aucune action, citation ni minute. "
                             "Écris les scores en chiffres sous la forme « 46 à 21 ».\n\n" + facts,
                     "categories": ["Sport", "SUA"],
