@@ -1,0 +1,27 @@
+name: Publier une vidéo test
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "Vidéo de la branche test-videos (ex. out/31706.mp4)"
+        default: "out/31706.mp4"
+      mode:
+        description: "shareNow ou addToQueue"
+        default: "shareNow"
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: test-videos
+          path: tv
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python -m quidam_tiktok.publish_one "tv/${{ inputs.file }}"
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_MODE: ${{ inputs.mode }}

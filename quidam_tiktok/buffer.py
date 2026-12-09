@@ -1,0 +1,116 @@
+"""Publication sur TikTok via l'API Buffer (offre gratuite). Clé dans BUFFER_API_KEY."""
+import base64
+import os
+import time
+
+import requests
+
+API = "https://api.buffer.com"
+UPLOADS = "https://uploads.buffer.com/uploads"
+
+
+def available():
+    return bool(os.environ.get("BUFFER_API_KEY"))
+
+
+def _headers():
+    return {"Authorization": f"Bearer {os.environ['BUFFER_API_KEY']}", "Content-Type": "application/json"}
+
+
+def gql(query, variables=None):
+    r = requests.post(API, json={"query": query, "variables": variables or {}}, headers=_headers(), timeout=60)
+    if not r.ok:
+        raise RuntimeError(f"Buffer {r.status_code}: {r.text[:500]}")
+    data = r.json()
+    if data.get("errors"):
+        raise RuntimeError(f"Buffer: {data['errors']}")
+    return data["data"]
+
+
+def organization_id():
+    if os.environ.get("BUFFER_ORG_ID"):
+        return os.environ["BUFFER_ORG_ID"]
+    d = gql("query { account { organizations { id name } } }")
+    return d["account"]["organizations"][0]["id"]
+
+
+def tiktok_channel(org):
+    if os.environ.get("BUFFER_CHANNEL_ID"):
+        return os.environ["BUFFER_CHANNEL_ID"]
+    d = gql(
+        "query($org: OrganizationId!) { channels(input: {organizationId: $org}) { id name displayName service } }",
+        {"org": org},
+    )
+    chans = [c for c in d["channels"] if c["service"].lower() == "tiktok"]
+    if not chans:
+        raise RuntimeError(f"Aucun compte TikTok dans Buffer : {d['channels']}")
+    want = os.environ.get("BUFFER_TIKTOK_NAME", "quidam.lactu")
+    for c in chans:
+        if want in (c.get("name") or "") or want in (c.get("displayName") or ""):
+            return c["id"]
+    return chans[0]["id"]
+
+
+def upload_video(path, org):
+    size = os.path.getsize(path)
+    meta = ",".join(
+        f"{k} {base64.b64encode(v.encode()).decode()}"
+        for k, v in (("filename", os.path.basename(path)), ("organizationId", org))
+    )
+    with open(path, "rb") as f:
+        r = requests.post(
+            UPLOADS,
+            data=f,
+            headers={
+                "Authorization": f"Bearer {os.environ['BUFFER_API_KEY']}",
+                "Tus-Resumable": "1.0.0",
+                "Content-Type": "application/offset+octet-stream",
+                "Upload-Length": str(size),
+                "Upload-Metadata": meta,
+            },
+            timeout=600,
+        )
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f"Envoi vidéo Buffer {r.status_code}: {r.text[:500]}")
+    asset = r.json()
+    wait = 5
+    while asset.get("status") not in ("ready", None):
+        if asset.get("status") == "failed":
+            raise RuntimeError("Buffer n'a pas pu traiter la vidéo")
+        time.sleep(wait)
+        wait = min(wait * 2, 60)
+        d = gql(
+            "query($org: OrganizationId!, $ids: [AssetId!]!) { assets(input: {organizationId: $org, ids: $ids})"
+            " { edges { node { id status type } } } }",
+            {"org": org, "ids": [asset["id"]]},
+        )
+        asset = d["assets"]["edges"][0]["node"]
+    return asset["id"]
+
+
+def publish_tiktok(video_path, caption, mode=None):
+    """Publie (shareNow) ou met en file d'attente (addToQueue) la vidéo sur TikTok."""
+    org = organization_id()
+    channel = tiktok_channel(org)
+    asset = upload_video(video_path, org)
+    mode = mode or os.environ.get("BUFFER_MODE", "shareNow")
+    d = gql(
+        """mutation($input: CreatePostInput!) {
+          createPost(input: $input) {
+            ... on PostActionSuccess { post { id text } }
+            ... on MutationError { message }
+          }
+        }""",
+        {"input": {
+            "text": caption,
+            "channelId": channel,
+            "schedulingType": "automatic",
+            "mode": mode,
+            "assets": [{"video": {"id": asset, "metadata": {"thumbnailOffset": 1500}}}],
+        }},
+    )
+    res = d["createPost"]
+    if res.get("message"):
+        raise RuntimeError(f"Buffer a refusé la publication : {res['message']}")
+    print(f"Publié via Buffer : {res['post']['id']}")
+    return res["post"]["id"]
