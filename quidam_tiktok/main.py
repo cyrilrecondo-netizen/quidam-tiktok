@@ -100,18 +100,66 @@ def main():
             make_video(a, "out")
         return
 
-    seen = load_state()
+    run_production(items)
+
+
+def run_production(items):
+    """Nouveaux contenus uniquement, sans doublon de sujet sur 48 h, publiés via Buffer."""
+    import datetime as dt
+
+    from . import buffer
+
+    state = load_full_state()
+    seen = set(state["seen"])
     if not seen:  # premier lancement : on mémorise l'existant sans rien publier
-        save_state({a["id"] for a in items})
-        print("État initialisé.")
+        state["seen"] = [a["id"] for a in items]
+        save_full_state(state)
+        print("État initialisé : les contenus existants ne seront pas publiés.")
         return
-    for a in reversed(items):
+    now = dt.datetime.now(dt.timezone.utc)
+    recent = [r for r in state["recent"]
+              if now - dt.datetime.fromisoformat(r["at"]) < dt.timedelta(hours=48)]
+    max_per_run = int(os.environ.get("MAX_PER_RUN", "2"))
+    done = 0
+    for a in reversed(items):  # du plus ancien au plus récent
         if a["id"] in seen:
             continue
-        make_video(a, "out")
-        # TODO: publication via Buffer une fois le compte connecté
         seen.add(a["id"])
-    save_state(seen)
+        if dedupe.is_duplicate(a, recent):
+            print(f"Doublon ignoré : {a['title']}")
+            continue
+        if done >= max_per_run:
+            seen.discard(a["id"])  # traité au prochain passage
+            continue
+        try:
+            out = make_video(a, "out")
+            if out and buffer.available():
+                caption = open(out[:-4] + ".txt", encoding="utf-8").read().split("\n---")[0].strip()
+                buffer.publish_tiktok(out, caption)
+            recent.append({"title": a["title"], "excerpt": a.get("excerpt", ""), "at": now.isoformat()})
+            done += 1
+        except Exception:
+            traceback.print_exc()
+            seen.discard(a["id"])  # nouvel essai au prochain passage
+    state["seen"] = sorted(seen)[-500:]
+    state["recent"] = recent
+    save_full_state(state)
+
+
+def load_full_state():
+    if os.path.exists(STATE):
+        with open(STATE) as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            data = {"seen": data, "recent": []}
+        return data
+    return {"seen": [], "recent": []}
+
+
+def save_full_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as f:
+        json.dump(state, f, ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

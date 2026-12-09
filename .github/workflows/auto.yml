@@ -1,0 +1,45 @@
+name: Publication automatique
+on:
+  workflow_dispatch:
+  # schedule activé après validation de Cyril
+concurrency:
+  group: auto-publish
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: État (contenus déjà traités)
+        run: |
+          git fetch origin state:state 2>/dev/null && git show state:state/published.json > /tmp/published.json 2>/dev/null || true
+          mkdir -p state && [ -f /tmp/published.json ] && cp /tmp/published.json state/published.json || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: pip install edge-tts pillow requests
+      - run: python -m quidam_tiktok.main
+        env:
+          TTS_ENGINE: edge
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_MODE: shareNow
+          BUFFER_DRAFT: ${{ vars.BUFFER_DRAFT || '1' }}
+      - name: Sauvegarder l'état
+        if: always()
+        run: |
+          [ -f state/published.json ] || exit 0
+          cp state/published.json /tmp/published.json
+          git config user.name "quidam-bot"
+          git config user.email "quidam-bot@users.noreply.github.com"
+          git checkout --orphan state-tmp
+          git rm -rfq --cached .
+          mkdir -p state && cp /tmp/published.json state/published.json
+          git add -f state/published.json
+          git commit -qm "État $(date -u +%F_%H%M)"
+          git push -f origin state-tmp:state
