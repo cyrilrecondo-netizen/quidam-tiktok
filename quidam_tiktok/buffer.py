@@ -88,10 +88,23 @@ def upload_video(path, org):
     return asset["id"]
 
 
+def find_tiktok():
+    """Parcourt les organisations du compte et renvoie (organisation, canal TikTok)."""
+    d = gql("query { account { organizations { id name } } }")
+    orgs = [o["id"] for o in d["account"]["organizations"]]
+    print(f"Organisations Buffer : {len(orgs)}")
+    last = None
+    for org in orgs:
+        try:
+            return org, tiktok_channel(org)
+        except RuntimeError as e:
+            last = e
+    raise last or RuntimeError("Aucune organisation Buffer")
+
+
 def publish_tiktok(video_path, caption, mode=None):
     """Publie (shareNow) ou met en file d'attente (addToQueue) la vidéo sur TikTok."""
-    org = organization_id()
-    channel = tiktok_channel(org)
+    org, channel = find_tiktok()
     asset = upload_video(video_path, org)
     mode = mode or os.environ.get("BUFFER_MODE", "shareNow")
     d = gql(
