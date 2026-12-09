@@ -44,7 +44,7 @@ def _pick_model(key):
     if _model_cache:
         return _model_cache
     if os.environ.get("GEMINI_MODEL"):
-        _model_cache = os.environ["GEMINI_MODEL"]
+        _model_cache = [os.environ["GEMINI_MODEL"]]
         return _model_cache
     r = requests.get(f"{BASE}/models", params={"key": key, "pageSize": 200}, timeout=30)
     r.raise_for_status()
@@ -66,8 +66,10 @@ def _pick_model(key):
     names.sort(key=score, reverse=True)
     if not names:
         raise RuntimeError("Aucun modèle Gemini Flash disponible")
-    _model_cache = names[0]
-    print(f"Modèle Gemini : {_model_cache}")
+    # meilleur modèle d'abord, puis un « lite » plus rapide en secours
+    lite = [n for n in names if "lite" in n]
+    _model_cache = [names[0]] + lite[:1]
+    print(f"Modèles Gemini : {_model_cache}")
     return _model_cache
 
 
@@ -77,18 +79,31 @@ def write_script(item):
         return None
     n = max(1, len(item["photos"]))
     prompt = PROMPT.format(n_photos=n, last=n - 1, title=item["title"], text=item["text"][:6000])
-    model = _pick_model(key)
+    models = _pick_model(key)
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": float(os.environ.get("GEMINI_TEMPERATURE", "0.6")),
                              "responseMimeType": "application/json"},
     }
     # l'offre gratuite renvoie parfois 429/503 : on réessaie avec une attente croissante
-    for attempt in range(5):
-        r = requests.post(f"{BASE}/models/{model}:generateContent", params={"key": key}, json=body, timeout=120)
-        if r.status_code not in (429, 500, 503):
+    r = None
+    for model in models:
+        for attempt in range(3):
+            try:
+                r = requests.post(f"{BASE}/models/{model}:generateContent", params={"key": key},
+                                  json=body, timeout=240)
+            except requests.exceptions.RequestException as e:
+                print(f"Gemini {model} : {e}")
+                r = None
+                time.sleep(10)
+                continue
+            if r.status_code not in (429, 500, 503):
+                break
+            time.sleep(15 * (attempt + 1))
+        if r is not None and r.ok:
             break
-        time.sleep(15 * (attempt + 1))
+    if r is None:
+        raise RuntimeError("Gemini injoignable")
     r.raise_for_status()
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     data = json.loads(text)
