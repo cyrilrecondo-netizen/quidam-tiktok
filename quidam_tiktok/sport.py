@@ -390,6 +390,11 @@ def all_candidates():
         out += basket.candidates()
     except Exception as e:
         print(f"FFBB indisponible : {e}")
+    try:
+        from . import xiii
+        out += xiii.candidates()
+    except Exception as e:
+        print(f"FFR XIII indisponible : {e}")
     # les derbys passent en premier, puis les résultats, puis les avant-matchs
     out.sort(key=lambda c: (0 if "Derby" in c["item"]["categories"] else 1, 0 if "-res-" in c["key"] or c["key"].startswith("res") else 1))
     return out
