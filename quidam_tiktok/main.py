@@ -85,6 +85,13 @@ def main():
     ap.add_argument("--source", choices=["site", "instagram"], default=None)
     args = ap.parse_args()
 
+    # le passage continu (worker.yml) a la main : le passage programmé ne fait rien et ne touche pas à l'état
+    if os.environ.get("GITHUB_WORKFLOW") == "Publication automatique" and os.path.exists("scripts/worker-on"):
+        print("Passage continu actif : rien à faire ici.")
+        if os.path.exists(STATE):
+            os.remove(STATE)
+        return
+
     if args.voices:
         from . import render
         render.voice_samples("out")
