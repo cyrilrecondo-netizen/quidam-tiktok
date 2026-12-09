@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CUSTOM_VOICE = os.path.join(HERE, "..", "voices", "quidam.wav")
 # Edge = diction la plus nette au banc d'essai (Whisper), débit journalistique ~150 mots/min
 ENGINE = os.environ.get("TTS_ENGINE", "edge")
-EDGE_RATE = os.environ.get("TTS_RATE", "-10%")
+EDGE_RATE = os.environ.get("TTS_RATE", "-5%")
 
 # Prononciation des noms locaux (appliquée à la voix seulement, jamais aux sous-titres)
 LEXICON = {
@@ -88,7 +88,7 @@ def _edge_continuous(beats, workdir):
     les temps sont repérés grâce à l'horodatage des mots."""
     import edge_tts
 
-    voice = os.environ.get("TTS_VOICE", "fr-FR-VivienneMultilingualNeural")
+    voice = os.environ.get("TTS_VOICE", "fr-FR-RemyMultilingualNeural")
     text = " ".join(speakable(b["text"]) for b in beats)
     mp3 = os.path.join(workdir, "voix_edge.mp3")
     marks = []
@@ -125,7 +125,7 @@ def _say_edge(text, wav):
     import edge_tts
 
     mp3 = wav[:-4] + ".mp3"
-    voice = os.environ.get("TTS_VOICE", "fr-FR-VivienneMultilingualNeural")
+    voice = os.environ.get("TTS_VOICE", "fr-FR-RemyMultilingualNeural")
     asyncio.run(edge_tts.Communicate(text, voice, rate="-4%").save(mp3))
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3, wav], check=True)
 
