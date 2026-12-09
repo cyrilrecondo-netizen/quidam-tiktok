@@ -1,7 +1,8 @@
 name: Publication automatique
 on:
   workflow_dispatch:
-  # schedule activé après validation de Cyril
+  schedule:
+    - cron: "7,37 * * * *"   # toutes les 30 minutes (validé par Cyril le 9/12/2026)
 concurrency:
   group: auto-publish
   cancel-in-progress: false
@@ -29,7 +30,7 @@ jobs:
           INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_MODE: shareNow
-          BUFFER_DRAFT: ${{ vars.BUFFER_DRAFT || '1' }}
+          BUFFER_DRAFT: ${{ vars.BUFFER_DRAFT || '0' }}
       - name: Sauvegarder l'état
         if: always()
         run: |
