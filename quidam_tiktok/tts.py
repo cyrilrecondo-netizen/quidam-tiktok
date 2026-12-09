@@ -29,6 +29,8 @@ def speakable(text):
 
     for k, v in LEXICON.items():
         text = _re.sub(rf"(?<![\w-]){_re.escape(k)}(?![\w-])", v, text)
+    text = _re.sub(r"\b(\d{1,2}) ?h ?00\b", r"\1 heures", text)
+    text = _re.sub(r"\b(\d{1,2}) ?h ?(\d{2})\b", r"\1 heures \2", text)
     return text.replace("«", "").replace("»", "").replace("  ", " ")
 GAP = float(os.environ.get("TTS_GAP", "0.24"))  # respiration entre deux temps (s)
 POCKET_MAX_TOKENS = int(os.environ.get("POCKET_MAX_TOKENS", "160"))

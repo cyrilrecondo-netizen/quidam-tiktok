@@ -240,31 +240,35 @@ def scoreboard_png(path, top, home, away, middle, bottom):
         c = tuple(int(v + (b - v) * y / H * 0.35) for v, b in zip(reportage.NAVY, (10, 14, 24)))
         d.line([(0, y), (W, y)], fill=c)
     f = reportage.font
-    d.text((W // 2, 520), top.upper(), font=f(reportage.F_BOLD, 44), fill=reportage.BLUE, anchor="mm")
-    d.text((W // 2, 680), home.upper(), font=f(reportage.F_BLACK, 76 if len(home) < 16 else 60), fill=reportage.WHITE, anchor="mm")
-    d.text((W // 2, 840), middle, font=f(reportage.F_ANTON, 150), fill=reportage.BLUE, anchor="mm")
-    d.text((W // 2, 1000), away.upper(), font=f(reportage.F_BLACK, 76 if len(away) < 16 else 60), fill=reportage.WHITE, anchor="mm")
-    d.rectangle([W // 2 - 40, 1080, W // 2 + 40, 1088], fill=reportage.BLUE)
-    d.text((W // 2, 1140), bottom, font=f(reportage.F_BOLD, 40), fill=(200, 210, 225), anchor="mm")
+    # zone libre entre l'accroche (haut) et les sous-titres (y≈1230)
+    big = lambda t: f(reportage.F_BLACK, 64 if len(t) < 18 else 50)
+    d.text((W // 2, 660), top.upper(), font=f(reportage.F_BOLD, 40), fill=reportage.BLUE, anchor="mm")
+    d.text((W // 2, 760), home.upper(), font=big(home), fill=reportage.WHITE, anchor="mm")
+    d.text((W // 2, 895), middle, font=f(reportage.F_ANTON, 140), fill=reportage.BLUE, anchor="mm")
+    d.text((W // 2, 1030), away.upper(), font=big(away), fill=reportage.WHITE, anchor="mm")
+    d.text((W // 2, 1110), bottom, font=f(reportage.F_BOLD, 34), fill=(200, 210, 225), anchor="mm")
     img.save(path, quality=95)
     return path
 
 
 # ---------------------------------------------------------------- éléments à publier
 
-def quidam_photos(fetch_site, limit=6):
-    """Photos des derniers articles SUA / sport de Quidam (jamais d'autres médias)."""
+def quidam_photos(fetch_site=None, limit=8):
+    """Photos des articles SUA de Quidam (jamais d'autres médias)."""
+    from . import source
+
     try:
-        arts = fetch_site(40)
+        arts = source.fetch_by_category("sua", 20)
     except Exception as e:
         print(f"Photos Quidam indisponibles : {e}")
         return []
     pics = []
     for a in arts:
-        slugs = " ".join(a["category_slugs"]) + " " + a["title"].lower()
-        if "sua" in slugs or "su agen" in slugs:
-            pics += a["photos"][:2]
-    return list(dict.fromkeys(pics))[:limit]
+        pics += a["photos"][:2]
+    pics = list(dict.fromkeys(pics))
+    import random
+    random.shuffle(pics)  # varier d'une vidéo à l'autre
+    return pics[:limit]
 
 
 def candidates(now=None):
@@ -290,7 +294,7 @@ def candidates(now=None):
                     "date": now.isoformat(),
                     "link": m["link"],
                     "title": f"{m['home']} - {m['away']}, {day} à {k.hour} h {k.minute:02d}",
-                    "text": "Vidéo d'avant-match. Écris tous les nombres en chiffres. Annonce le match à venir et ses enjeux, uniquement avec "
+                    "text": "Vidéo d'avant-match. Écris tous les nombres en chiffres. Termine par « Suivez le SUA avec Quidam » (il n'y a pas d'article détaillé). Annonce le match à venir et ses enjeux, uniquement avec "
                             "les faits ci-dessous (classement, forme, horaire, diffusion). Termine en donnant "
                             "rendez-vous et en invitant à suivre le SUA avec Quidam.\n\n" + facts,
                     "categories": ["Sport", "SUA"],
@@ -322,7 +326,7 @@ def candidates(now=None):
                     "date": now.isoformat(),
                     "link": link,
                     "title": f"{CLUB_NAME} : {res} {a}-{b} contre {opp}",
-                    "text": "Vidéo de résultat. Écris tous les nombres en chiffres. Raconte le match et ses conséquences au classement, uniquement "
+                    "text": "Vidéo de résultat. Écris tous les nombres en chiffres. Termine par « Suivez le SUA avec Quidam » (il n'y a pas d'article détaillé). Raconte le match et ses conséquences au classement, uniquement "
                             "avec les faits ci-dessous ; n'invente aucune action, citation ni minute. "
                             "Écris les scores en chiffres sous la forme « 46 à 21 ».\n\n" + facts,
                     "categories": ["Sport", "SUA"],

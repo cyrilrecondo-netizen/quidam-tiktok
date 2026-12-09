@@ -30,10 +30,23 @@ def _paragraphs(content_html: str) -> list[str]:
     return out
 
 
-def fetch_latest(per_page: int = 10) -> list[dict]:
+def fetch_by_category(prefix: str, per_page: int = 20) -> list[dict]:
+    """Articles des rubriques dont le slug commence par prefix (ex. « sua »)."""
+    r = requests.get(f"{API}/categories", params={"search": prefix, "per_page": 50}, headers=UA, timeout=30)
+    r.raise_for_status()
+    ids = [str(c["id"]) for c in r.json() if c["slug"].startswith(prefix)]
+    if not ids:
+        return []
+    return fetch_latest(per_page, categories=",".join(ids))
+
+
+def fetch_latest(per_page: int = 10, categories: str | None = None) -> list[dict]:
+    params = {"per_page": per_page, "_embed": "wp:featuredmedia,wp:term"}
+    if categories:
+        params["categories"] = categories
     r = requests.get(
         f"{API}/posts",
-        params={"per_page": per_page, "_embed": "wp:featuredmedia,wp:term"},
+        params=params,
         headers=UA,
         timeout=30,
     )

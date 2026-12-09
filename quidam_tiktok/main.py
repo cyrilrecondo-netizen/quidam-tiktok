@@ -93,6 +93,10 @@ def main():
         run_recap()
         return
 
+    if args.sport and os.environ.get("SPORT_ENABLED", "1") != "1":
+        print("Sport désactivé (variable SPORT_ENABLED).")
+        return
+
     if args.sport or args.sport_test:
         run_sport(dry=args.sport_test)
         return
@@ -244,7 +248,7 @@ def run_sport(dry=False):
         traceback.print_exc()
         print("Données sport indisponibles pour l'instant.")
         return
-    photos = sport.quidam_photos(source.fetch_latest)
+    photos = sport.quidam_photos()
     for c in cands:
         if c["key"] in done and not dry:
             continue
