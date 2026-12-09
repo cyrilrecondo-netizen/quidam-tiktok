@@ -356,7 +356,7 @@ def numbers_ok(script, facts_text):
 def template_script(item):
     """Texte de secours sans Gemini, construit uniquement à partir des faits."""
     facts = [l for l in item["text"].split("\n\n", 1)[-1].split("\n") if l.strip()]
-    beats = [{"text": l.split(" : ", 1)[-1], "photo": i} for i, l in enumerate(facts[1:6])]
+    beats = [{"text": l.replace(" : ", ", ", 1), "photo": i} for i, l in enumerate(facts[:6])]
     beats.append({"text": item.get("cta", "Suivez le sport local avec Quidam."), "photo": len(beats)})
     hook = item["title"].split(",")[0][:48]
     return {"hook": hook, "beats": beats,
