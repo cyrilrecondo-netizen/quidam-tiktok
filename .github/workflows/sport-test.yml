@@ -8,6 +8,9 @@ on:
       max_days:
         description: "Ancienneté max du résultat (jours)"
         default: "7"
+      weekend:
+        description: "Forcer la vidéo week-end (programme, resultats ou vide)"
+        default: ""
 permissions:
   contents: write
 jobs:
@@ -25,6 +28,7 @@ jobs:
           TTS_ENGINE: edge
           SPORT_PRE_HOURS: ${{ inputs.pre_hours }}
           SPORT_MAX_DAYS: ${{ inputs.max_days }}
+          SPORT_WEEKEND: ${{ inputs.weekend }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - name: Publier les vidéos sur la branche sport-test
         run: |

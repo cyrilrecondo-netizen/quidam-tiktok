@@ -397,6 +397,88 @@ def all_candidates():
         out += xiii.candidates()
     except Exception as e:
         print(f"FFR XIII indisponible : {e}")
+    try:
+        out += weekend_candidates()
+    except Exception as e:
+        print(f"Week-end : {e}")
     # les derbys passent en premier, puis les résultats, puis les avant-matchs
     out.sort(key=lambda c: (0 if "Derby" in c["item"]["categories"] else 1, 0 if "-res-" in c["key"] or c["key"].startswith("res") else 1))
+    return out
+
+
+# ---------------------------------------------------------------- week-end
+
+def weekend_matches(now):
+    """Matches suivis (SUA, Villeneuve XIII) : liste de dicts {sport, home, away, kickoff, score}."""
+    from . import xiii
+
+    ms = []
+    try:
+        table = standings()
+        for m in current_matches():
+            if CLUB in (m["home_slug"], m["away_slug"]) and m["kickoff"]:
+                ms.append({"sport": "PRO D2", "home": m["home"], "away": m["away"],
+                           "kickoff": m["kickoff"].astimezone(PARIS), "score": None, "tv": m["tv"]})
+        sua = _team(table, CLUB)
+        if sua and sua["last_links"]:
+            sh = match_sheet(sua["last_links"][-1])
+            d = re.search(r"(\d{2})/(\d{2})/(\d{4}) - (\d{2})h(\d{2})", sh["info"])
+            if sh["finished"] and sh["score"] and d:
+                k = dt.datetime(int(d[3]), int(d[2]), int(d[1]), int(d[4]), int(d[5]), tzinfo=PARIS)
+                ms.append({"sport": "PRO D2", "home": sh["home"], "away": sh["away"], "kickoff": k,
+                           "score": sh["score"], "tv": []})
+    except Exception as e:
+        print(f"LNR (week-end) : {e}")
+    try:
+        events, _ = xiii.page()
+        for e in events:
+            ms.append({"sport": "SUPER XIII", "home": xiii._nice(e["home"]), "away": xiii._nice(e["away"]),
+                       "kickoff": e["kickoff"], "score": e["score"], "tv": []})
+    except Exception as e:
+        print(f"FFR XIII (week-end) : {e}")
+    return ms
+
+
+def weekend_candidates(now=None):
+    """Vendredi : programme du week-end. Lundi : résultats du week-end. Seulement s'il y a au moins 2 matchs."""
+    now = now or dt.datetime.now(PARIS)
+    force = os.environ.get("SPORT_WEEKEND")  # "programme" ou "resultats" pour les essais
+    out = []
+    wd = now.weekday()
+    if force == "programme" or (not force and wd == 4 and now.hour >= 8):
+        ms = [m for m in weekend_matches(now) if m["score"] is None
+              and dt.timedelta(0) < m["kickoff"] - now < dt.timedelta(days=3)]
+        kind = "programme"
+    elif force == "resultats" or (not force and wd == 0 and now.hour >= 8):
+        ms = [m for m in weekend_matches(now) if m["score"]
+              and dt.timedelta(0) < now - m["kickoff"] < dt.timedelta(days=4)]
+        kind = "resultats"
+    else:
+        return []
+    ms.sort(key=lambda m: m["kickoff"])
+    if len(ms) < 2:
+        return []
+    week = now.strftime("%G-%V")
+    lines = []
+    for m in ms:
+        k = m["kickoff"]
+        if kind == "programme":
+            lines.append(f"{m['sport'].title()} : {m['home']} contre {m['away']}, {_date_fr(k)} à {k.hour} h {k.minute:02d}"
+                         + (f", sur {', '.join(m['tv'])}" if m["tv"] else "") + ".")
+        else:
+            lines.append(f"{m['sport'].title()} : {m['home']} {m['score'][0]}, {m['away']} {m['score'][1]} ({_date_fr(k)}).")
+    title = "Le programme sport du week-end" if kind == "programme" else "Les résultats du week-end"
+    first = ms[0]
+    card_mid = f"{len(ms)} MATCHS"
+    out.append({"key": f"we-{kind}-{week}", "latest": None, "item": {
+        "id": f"weekend_{kind}_{week}", "date": now.isoformat(), "link": "https://quidam-hebdo.com",
+        "title": title, "categories": ["Sport", "Week-end"], "category_slugs": ["sport"], "source": "sport",
+        "photo_cat": "sua", "cta": "Suivez le sport local avec Quidam.", "tags": "#Agen #VilleneuveSurLot #SUA #Rugby #RugbyXIII #LotEtGaronne",
+        "endcard": ("Tout le sport local", "sur quidam-hebdo.com"),
+        "text": ("Vidéo « " + title + " » pour le Lot-et-Garonne. Écris tous les nombres en chiffres. Présente chaque "
+                 "match en une phrase, uniquement avec les faits ci-dessous, sans rien inventer. Termine par « Suivez "
+                 "le sport local avec Quidam » (il n'y a pas d'article détaillé).\n\n" + "\n".join(lines)),
+        "card": ("LE SPORT DU 47", first["home"] if len(ms) == 1 else "SUA · VILLENEUVE XIII", "WEEK-END",
+                 card_mid, title.upper()),
+    }})
     return out
