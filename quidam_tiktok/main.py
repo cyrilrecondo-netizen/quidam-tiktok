@@ -142,7 +142,7 @@ def main():
 
 
 def run_production(items):
-    """Nouveaux contenus uniquement, sans doublon de sujet sur 48 h, publiés via Buffer."""
+    """Nouveaux contenus uniquement, sans doublon de sujet sur 7 jours, publiés via Buffer."""
     import datetime as dt
 
     from . import buffer
@@ -156,7 +156,7 @@ def run_production(items):
         return
     now = dt.datetime.now(dt.timezone.utc)
     recent = [r for r in state["recent"]
-              if now - dt.datetime.fromisoformat(r["at"]) < dt.timedelta(hours=48)]
+              if now - dt.datetime.fromisoformat(r["at"]) < dt.timedelta(days=7)]
     max_per_run = int(os.environ.get("MAX_PER_RUN", "2"))
     done = 0
     for a in reversed(items):  # du plus ancien au plus récent
