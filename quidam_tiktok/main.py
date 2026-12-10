@@ -255,8 +255,15 @@ def run_recap():
     pick = [a for a in items if a["date"][:10] == today]
     if len(pick) < 2:
         pick += [a for a in items if a["date"][:10] == yesterday][: 3 - len(pick)]
+    # jamais de doublon : on écarte les sujets déjà passés en vidéo seule (ou proches d'un sujet récent)
+    state = load_full_state()
+    done_ids = set(state.get("published", []))
+    recent = state.get("recent", [])
     chosen = []
     for a in pick:
+        if a["id"] in done_ids or dedupe.is_duplicate(a, recent):
+            print(f"Déjà traité, hors récap : {a['title']}")
+            continue
         if not dedupe.is_duplicate(a, chosen):
             chosen.append(a)
     chosen = chosen[:4]
@@ -287,6 +294,12 @@ def run_recap():
         due = now.replace(hour=18, minute=30, second=0, microsecond=0)
         due_at = due.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if due > now else None
         buffer.publish_tiktok(out, caption, due_at=due_at)
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        state.setdefault("published", []).extend(a["id"] for a in chosen)
+        state.setdefault("recent", []).extend(
+            {"title": a["title"], "excerpt": a.get("excerpt", ""), "at": now_iso} for a in chosen)
+        state["recap_day"] = dt.date.today().isoformat()
+        save_full_state(state)
 
 
 def run_sport(dry=False):
